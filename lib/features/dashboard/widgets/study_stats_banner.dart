@@ -16,6 +16,10 @@ class StudyStatsBanner extends StatelessWidget {
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final milestone = state.nextMilestone;
 
+    final targetHoursText = state.hasCustomTarget
+        ? '${state.customTargetHours.toStringAsFixed(state.customTargetHours % 1 == 0 ? 0 : 1)}h'
+        : '--h';
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -61,7 +65,11 @@ class StudyStatsBanner extends StatelessWidget {
                   ],
                 ),
               ),
-              SwordBadge(color: milestone.color, size: 42),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _showTargetDialog(context, state),
+                child: SwordBadge(color: milestone.color, size: 42),
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -94,7 +102,7 @@ class StudyStatsBanner extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                '${milestone.targetHours}h',
+                targetHoursText,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -110,8 +118,10 @@ class StudyStatsBanner extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Progress towards ${milestone.name} • '
-                  '${state.hoursRemainingForMilestone.toStringAsFixed(1)} hrs left',
+                  state.hasCustomTarget
+                      ? '${state.customTargetName.isEmpty ? "My Target" : state.customTargetName} • '
+                          '${state.hoursRemainingForTarget.toStringAsFixed(1)} hrs left'
+                      : 'No target set yet — tap Set Target to create yours',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -119,7 +129,76 @@ class StudyStatsBanner extends StatelessWidget {
                   ),
                 ),
               ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => _showTargetDialog(context, state),
+                icon: const Icon(Icons.edit_rounded, size: 14),
+                label: Text(
+                  state.hasCustomTarget ? 'Edit' : 'Set Target',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTargetDialog(BuildContext context, AppState state) {
+    final nameController = TextEditingController(
+      text: state.hasCustomTarget ? state.customTargetName : '',
+    );
+    final hoursController = TextEditingController(
+      text: state.hasCustomTarget
+          ? state.customTargetHours.toStringAsFixed(
+              state.customTargetHours % 1 == 0 ? 0 : 1,
+            )
+          : '',
+    );
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Set Your Study Target'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(
+                labelText: 'Target Name',
+                hintText: 'e.g., Gold Sword or Finals Prep',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: hoursController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Target Hours',
+                hintText: 'Enter hours (e.g., 20)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final hrs = double.tryParse(hoursController.text.trim()) ?? 0;
+              state.setCustomTarget(nameController.text, hrs);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
           ),
         ],
       ),
