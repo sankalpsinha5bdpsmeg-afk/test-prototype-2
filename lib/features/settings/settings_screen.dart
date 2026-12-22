@@ -55,7 +55,7 @@ class SettingsScreen extends StatelessWidget {
               ),
               SwitchListTile(
                 title: const Text('Show Extra Insights (Eye Toggle)'),
-                subtitle: const Text('Screen time, percentile & improvement text'),
+                subtitle: const Text('Screen time, leaderboard link & notes'),
                 value: s.showExtraInfo,
                 onChanged: (v) =>
                     state.updateSettings(s.copyWith(showExtraInfo: v)),
@@ -75,6 +75,26 @@ class SettingsScreen extends StatelessWidget {
                   state.setOverlayMode(
                     v ? TimerOverlayMode.pill : TimerOverlayMode.hidden,
                   );
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.restart_alt_rounded, color: AppColors.coral),
+                title: const Text(
+                  'Reset All Data to 0',
+                  style: TextStyle(
+                    color: AppColors.coral,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: const Text('Clear all study hours, goals, targets & videos'),
+                onTap: () async {
+                  await state.resetAllProgress();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('All data reset to 0.')),
+                    );
+                  }
                 },
               ),
             ],
