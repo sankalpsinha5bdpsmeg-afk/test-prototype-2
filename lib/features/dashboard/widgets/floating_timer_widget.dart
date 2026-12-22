@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/features/study_session/screens/emergency_stop_screen.dart';
@@ -110,6 +111,8 @@ class _PillGradientProgressPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(999));
 
@@ -120,7 +123,10 @@ class _PillGradientProgressPainter extends CustomPainter {
     canvas.drawRRect(rrect, bgPaint);
 
     final path = Path()..addRRect(rrect);
-    final metric = path.computeMetrics().first;
+    final metrics = path.computeMetrics().toList();
+    if (metrics.isEmpty) return;
+
+    final metric = metrics.first;
     final extracted = metric.extractPath(0, metric.length * progress);
 
     final fgPaint = Paint()
