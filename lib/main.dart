@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/theme/app_theme.dart';
 import 'package:riodart/features/dashboard/screens/dashboard_screen.dart';
 import 'package:riodart/services/app_state.dart';
