@@ -1,17 +1,38 @@
+import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/theme/app_theme.dart';
 import 'package:riodart/features/dashboard/screens/dashboard_screen.dart';
 import 'package:riodart/services/app_state.dart';
 
-Future<void> main() async {
+final ValueNotifier<bool> adsReadyNotifier = ValueNotifier<bool>(false);
+
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await MobileAds.instance.initialize();
-  } catch (_) {
-    // Allow app to launch cleanly even if offline or AdMob fails to initialize
-  }
+
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Unhandled error: $error');
+    return true;
+  };
+
   runApp(const RiodartApp());
+
+  // Initialize AdMob after UI renders so startup never hangs or crashes
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    Future<void>.delayed(const Duration(milliseconds: 800), () async {
+      try {
+        await MobileAds.instance.initialize();
+        adsReadyNotifier.value = true;
+      } catch (e) {
+        debugPrint('AdMob init skipped: $e');
+      }
+    });
+  });
 }
 
 class RiodartApp extends StatefulWidget {
