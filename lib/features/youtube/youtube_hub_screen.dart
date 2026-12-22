@@ -2,6 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/services/app_state.dart';
 
+class _LectureItem {
+  final String title;
+  final String channel;
+  final String duration;
+  final String subject;
+
+  const _LectureItem({
+    required this.title,
+    required this.channel,
+    required this.duration,
+    required this.subject,
+  });
+}
+
 class YoutubeHubScreen extends StatefulWidget {
   const YoutubeHubScreen({super.key});
 
@@ -12,31 +26,31 @@ class YoutubeHubScreen extends StatefulWidget {
 class _YoutubeHubScreenState extends State<YoutubeHubScreen> {
   String _selectedSubject = 'All';
 
-  final List> _lectures = const [
-    {
-      'title': 'Kinematics 2D — Complete Projectile Motion',
-      'channel': 'Physics Focused',
-      'duration': '42:15',
-      'subject': 'Physics',
-    },
-    {
-      'title': 'Biomolecules & Protein Structures Revision',
-      'channel': 'ChemCore Academy',
-      'duration': '28:40',
-      'subject': 'Chemistry',
-    },
-    {
-      'title': 'Calculus & Derivatives Intuition',
-      'channel': 'MathLab Visuals',
-      'duration': '35:10',
-      'subject': 'Maths',
-    },
-    {
-      'title': 'Mole Concept & Stoichiometry Rapid Drill',
-      'channel': 'ChemCore Academy',
-      'duration': '31:05',
-      'subject': 'Chemistry',
-    },
+  static const _lectures = [
+    _LectureItem(
+      title: 'Kinematics 2D — Complete Projectile Motion',
+      channel: 'Physics Focused',
+      duration: '42:15',
+      subject: 'Physics',
+    ),
+    _LectureItem(
+      title: 'Biomolecules & Protein Structures Revision',
+      channel: 'ChemCore Academy',
+      duration: '28:40',
+      subject: 'Chemistry',
+    ),
+    _LectureItem(
+      title: 'Calculus & Derivatives Intuition',
+      channel: 'MathLab Visuals',
+      duration: '35:10',
+      subject: 'Maths',
+    ),
+    _LectureItem(
+      title: 'Mole Concept & Stoichiometry Rapid Drill',
+      channel: 'ChemCore Academy',
+      duration: '31:05',
+      subject: 'Chemistry',
+    ),
   ];
 
   @override
@@ -47,7 +61,7 @@ class _YoutubeHubScreenState extends State<YoutubeHubScreen> {
 
     final filtered = _selectedSubject == 'All'
         ? _lectures
-        : _lectures.where((e) => e['subject'] == _selectedSubject).toList();
+        : _lectures.where((e) => e.subject == _selectedSubject).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
@@ -112,7 +126,7 @@ class _YoutubeHubScreenState extends State<YoutubeHubScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        item['title']!,
+                        item.title,
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
@@ -120,7 +134,7 @@ class _YoutubeHubScreenState extends State<YoutubeHubScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${item['channel']} • ${item['duration']}',
+                        '${item.channel} • ${item.duration}',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark
