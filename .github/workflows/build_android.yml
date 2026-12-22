@@ -25,6 +25,9 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Ensure assets directory exists
+        run: mkdir -p assets/images
+
       - name: Generate Android scaffolding if missing
         run: |
           if [ ! -d "android" ]; then
@@ -35,28 +38,78 @@ jobs:
             mv lib/main.dart.bak lib/main.dart
           fi
 
-      - name: Configure AndroidManifest for AdMob and Overlay
+      - name: Configure AndroidManifest, Release Build, and App Icon
         run: |
+          python3 -m pip install -q pillow || true
           python3 - << 'EOF'
-          path = "android/app/src/main/AndroidManifest.xml"
-          with open(path, "r") as f:
+          import os
+
+          # 1. Configure AndroidManifest.xml (Permissions, AdMob ID, Disable Impeller)
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r") as f:
               content = f.read()
 
           perms = '''    <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>\n'''
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>\n'''
 
           if "android.permission.INTERNET" not in content:
               content = content.replace("<application", perms + "    <application", 1)
 
-          admob_meta = '''        <meta-data
+          meta_block = '''        <meta-data
                       android:name="com.google.android.gms.ads.APPLICATION_ID"
-                      android:value="ca-app-pub-3940256099942544~3347511713"/>\n    </application>'''
+                      android:value="ca-app-pub-3940256099942544~3347511713"/>
+                  <meta-data
+                      android:name="io.flutter.embedding.android.EnableImpeller"
+                      android:value="false"/>\n    </application>'''
 
           if "com.google.android.gms.ads.APPLICATION_ID" not in content:
-              content = content.replace("</application>", admob_meta, 1)
+              content = content.replace("</application>", meta_block, 1)
 
-          with open(path, "w") as f:
+          with open(manifest_path, "w") as f:
               f.write(content)
+
+          # 2. Prevent R8 from stripping AdMob/WebView native classes in release APK
+          gradle_kts = "android/app/build.gradle.kts"
+          if os.path.exists(gradle_kts):
+              with open(gradle_kts, "r") as f:
+                  g = f.read()
+              if "isMinifyEnabled" not in g and "release {" in g:
+                  g = g.replace(
+                      "release {",
+                      "release {\n            isMinifyEnabled = false\n            isShrinkResources = false",
+                      1,
+                  )
+                  with open(gradle_kts, "w") as f:
+                      f.write(g)
+
+          # 3. Apply uploaded logo as Android launcher icon
+          src_logo = None
+          for candidate in ["assets/images/logo_dark.png", "assets/images/logo_light.png"]:
+              if os.path.exists(candidate):
+                  src_logo = candidate
+                  break
+
+          if src_logo:
+              try:
+                  from PIL import Image
+                  img = Image.open(src_logo).convert("RGBA")
+                  sizes = {
+                      "mipmap-mdpi": 48,
+                      "mipmap-hdpi": 72,
+                      "mipmap-xhdpi": 96,
+                      "mipmap-xxhdpi": 144,
+                      "mipmap-xxxhdpi": 192,
+                  }
+                  for folder, sz in sizes.items():
+                      out_dir = f"android/app/src/main/res/{folder}"
+                      if os.path.isdir(out_dir):
+                          img.resize((sz, sz), Image.LANCZOS).save(
+                              f"{out_dir}/ic_launcher.png", "PNG"
+                          )
+              except Exception as e:
+                  print("Launcher icon skipped:", e)
           EOF
 
       - name: Install dependencies
