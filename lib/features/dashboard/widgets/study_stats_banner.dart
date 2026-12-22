@@ -35,8 +35,7 @@ class StudyStatsBanner extends StatelessWidget {
             children: [
               Expanded(
                 child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   spacing: 8,
                   children: [
                     Text(
@@ -48,12 +47,15 @@ class StudyStatsBanner extends StatelessWidget {
                         color: primaryText,
                       ),
                     ),
-                    Text(
-                      'Studied',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w500,
-                        color: subText,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Studied',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w500,
+                          color: subText,
+                        ),
                       ),
                     ),
                   ],
