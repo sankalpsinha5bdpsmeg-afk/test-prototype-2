@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 
-/// Custom vector target + dart logo adapting automatically to Light and Dark mode
+/// Displays your uploaded light/dark Riodart logo PNGs with safe fallback
 class RiodartLogo extends StatelessWidget {
   final double size;
   final bool? forceDark;
@@ -16,87 +16,26 @@ class RiodartLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = forceDark ?? Theme.of(context).brightness == Brightness.dark;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _RiodartLogoPainter(isDark: isDark),
+    final assetPath =
+        isDark ? 'assets/images/logo_dark.png' : 'assets/images/logo_light.png';
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
+      child: Image.asset(
+        assetPath,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _FallbackLogoPainter(isDark: isDark),
+          ),
+        ),
       ),
     );
   }
-}
-
-class _RiodartLogoPainter extends CustomPainter {
-  final bool isDark;
-
-  _RiodartLogoPainter({required this.isDark});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.48, size.height * 0.52);
-    final outerRadius = size.width * 0.42;
-    final innerRadius = size.width * 0.25;
-
-    final outerColor = isDark ? const Color(0xFFF3F6F9) : AppColors.lightNavy;
-    final innerColor = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final dartColor = AppColors.coral;
-
-    final outerPaint = Paint()
-      ..color = outerColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.115
-      ..strokeCap = StrokeCap.round;
-
-    final innerPaint = Paint()
-      ..color = innerColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.105
-      ..strokeCap = StrokeCap.round;
-
-    // Open rings leaving space in top-right quadrant for the dart arrow
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: outerRadius),
-      -0.18,
-      math.pi * 1.66,
-      false,
-      outerPaint,
-    );
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: innerRadius),
-      -0.05,
-      math.pi * 1.56,
-      false,
-      innerPaint,
-    );
-
-    // Center bullseye dot
-    final dotPaint = Paint()..color = dartColor;
-    canvas.drawCircle(center, size.width * 0.125, dotPaint);
-
-    // Dart shaft coming from top-right
-    final shaftEnd = Offset(size.width * 0.80, size.height * 0.20);
-    final shaftPaint = Paint()
-      ..color = dartColor
-      ..strokeWidth = size.width * 0.085
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(center, shaftEnd, shaftPaint);
-
-    // Dart fletching / tail feather
-    final tailPath = Path()
-      ..moveTo(size.width * 0.67, size.height * 0.17)
-      ..lineTo(size.width * 0.87, size.height * 0.03)
-      ..lineTo(size.width * 0.87, size.height * 0.16)
-      ..lineTo(size.width * 0.98, size.height * 0.17)
-      ..lineTo(size.width * 0.83, size.height * 0.34)
-      ..lineTo(size.width * 0.72, size.height * 0.28)
-      ..close();
-    canvas.drawPath(tailPath, dotPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RiodartLogoPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
 }
 
 class RiodartWordmark extends StatelessWidget {
@@ -123,8 +62,8 @@ class RiodartWordmark extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 1.5),
-          child: RiodartLogo(size: fontSize * 0.96),
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: RiodartLogo(size: fontSize * 1.05),
         ),
         Text(
           'Dart',
@@ -172,4 +111,51 @@ class SwordBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FallbackLogoPainter extends CustomPainter {
+  final bool isDark;
+
+  _FallbackLogoPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.48, size.height * 0.52);
+    final outerRadius = size.width * 0.42;
+    final innerRadius = size.width * 0.25;
+
+    final outerPaint = Paint()
+      ..color = isDark ? const Color(0xFFF3F6F9) : AppColors.lightNavy
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.115
+      ..strokeCap = StrokeCap.round;
+
+    final innerPaint = Paint()
+      ..color = isDark ? AppColors.darkMint : AppColors.lightTeal
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.105
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: outerRadius),
+      -0.18,
+      math.pi * 1.66,
+      false,
+      outerPaint,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: innerRadius),
+      -0.05,
+      math.pi * 1.56,
+      false,
+      innerPaint,
+    );
+
+    final dotPaint = Paint()..color = AppColors.coral;
+    canvas.drawCircle(center, size.width * 0.125, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FallbackLogoPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }
