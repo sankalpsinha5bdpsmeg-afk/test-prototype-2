@@ -22,6 +22,7 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
     final activeText = isDark ? AppColors.darkBg : Colors.white;
     final mutedText =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final days = state.weeklyStats;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -37,11 +38,11 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Upper 7-Day Strip
+          // Upper 7-Day Strip (Real Calendar Dates)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(state.weeklyStats.length, (index) {
-              final day = state.weeklyStats[index];
+            children: List.generate(days.length, (index) {
+              final day = days[index];
               final isSelected = index == state.selectedDayIndex;
               return Expanded(
                 child: GestureDetector(
@@ -88,7 +89,7 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
 
           const SizedBox(height: 14),
 
-          // Segmented Navigation Tabs (Requirement 3.3)
+          // Segmented Navigation Tabs
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -124,10 +125,10 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
             duration: const Duration(milliseconds: 250),
             switchInCurve: Curves.easeOutCubic,
             child: _selectedSegment == 0
-                ? _DailyStatsView(key: const ValueKey('daily'))
+                ? const _DailyStatsView(key: ValueKey('daily'))
                 : _selectedSegment == 1
-                    ? _ImprovementGraphView(key: const ValueKey('graph'))
-                    : _LeaderboardPreviewView(key: const ValueKey('lb')),
+                    ? const _ImprovementGraphView(key: ValueKey('graph'))
+                    : const _LeaderboardPreviewView(key: ValueKey('lb')),
           ),
         ],
       ),
@@ -200,7 +201,7 @@ class _DailyStatsView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Focused for ${day.focusHours.toStringAsFixed(1)} hrs • '
+                'Focused: ${state.selectedDayFocusFormatted} • '
                 '${day.completedSessions} sessions',
                 style: TextStyle(
                   fontSize: 14.5,
@@ -228,7 +229,7 @@ class _DailyStatsView extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Screen time is ',
+                'Screen time: ',
                 style: TextStyle(fontSize: 13.5, color: mutedText),
               ),
               Text(
@@ -250,7 +251,9 @@ class _DailyStatsView extends StatelessWidget {
                   spacing: 6,
                   children: [
                     Text(
-                      'You are in the top ${day.topPercentile}%',
+                      state.isLeaderboardActive
+                          ? 'You are in the top ${day.topPercentile}%'
+                          : 'You are in the top --%',
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -275,7 +278,6 @@ class _DailyStatsView extends StatelessWidget {
                   ],
                 ),
               ),
-              // Quick IDNFLS button
               InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => state.setDestination(AppDestination.idnfls),
@@ -354,41 +356,73 @@ class _ImprovementGraphView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _LegendDot(color: AppColors.coral, label: 'Screen Time'),
-            const SizedBox(width: 18),
-            _LegendDot(
-              color: isDark ? AppColors.darkMint : AppColors.lightTeal,
-              label: 'Focus Time',
+        if (!state.hasAnyFocusData)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 16),
+            decoration: BoxDecoration(
+              color: (isDark ? AppColors.darkBg : AppColors.lightCard)
+                  .withAlpha(150),
+              borderRadius: BorderRadius.circular(14),
             ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 150,
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _SmoothCurveChartPainter(
-              points: state.performanceData,
-              isDark: isDark,
+            child: Column(
+              children: [
+                Icon(Icons.show_chart_rounded, size: 34, color: mutedText),
+                const SizedBox(height: 8),
+                Text(
+                  'No data yet',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: headingColor,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Data analysis starts automatically as soon as you begin your first focus session.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: mutedText),
+                ),
+              ],
             ),
+          )
+        else ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const _LegendDot(color: AppColors.coral, label: 'Screen Time'),
+              const SizedBox(width: 18),
+              _LegendDot(
+                color: isDark ? AppColors.darkMint : AppColors.lightTeal,
+                label: 'Focus Time',
+              ),
+            ],
           ),
-        ),
-        if (showExtra) ...[
           const SizedBox(height: 10),
-          Center(
-            child: Text(
-              'You have improved 34.8% over the last 20 days. Keep it up!',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: mutedText,
+          SizedBox(
+            height: 150,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _SmoothCurveChartPainter(
+                points: state.performanceData,
+                isDark: isDark,
               ),
             ),
           ),
+          if (showExtra) ...[
+            const SizedBox(height: 10),
+            Center(
+              child: Text(
+                'Total tracked focus: ${state.formattedTotalStudyTime} across ${state.totalCompletedSessions} sessions.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: mutedText,
+                ),
+              ),
+            ),
+          ],
         ],
       ],
     );
@@ -427,7 +461,7 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
-/// Renders smooth cubic Bezier curves (no zigzag lines)
+/// Renders smooth cubic Bezier curves scaling cleanly from real user logs
 class _SmoothCurveChartPainter extends CustomPainter {
   final List<PerformancePoint> points;
   final bool isDark;
@@ -438,13 +472,20 @@ class _SmoothCurveChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.length < 2) return;
 
-    const double maxY = 14.0;
-    const double leftPad = 24;
+    double highest = 0;
+    for (final p in points) {
+      if (p.focusHours > highest) highest = p.focusHours;
+      if (p.screenHours > highest) highest = p.screenHours;
+    }
+    final double maxY = highest <= 0
+        ? 4.0
+        : (highest < 0.5 ? 1.0 : (highest * 1.25).ceilToDouble());
+
+    const double leftPad = 26;
     const double bottomPad = 18;
     final chartW = size.width - leftPad - 6;
     final chartH = size.height - bottomPad - 8;
 
-    // Horizontal grid lines
     final gridPaint = Paint()
       ..color = (isDark ? Colors.white : Colors.black).withAlpha(20)
       ..strokeWidth = 1;
@@ -458,8 +499,10 @@ class _SmoothCurveChartPainter extends CustomPainter {
       final yVal = (maxY / 4) * i;
       final y = 8 + chartH - (yVal / maxY) * chartH;
       canvas.drawLine(Offset(leftPad, y), Offset(size.width - 4, y), gridPaint);
+      final label =
+          yVal % 1 == 0 ? yVal.round().toString() : yVal.toStringAsFixed(1);
       final tp = TextPainter(
-        text: TextSpan(text: yVal.round().toString(), style: labelStyle),
+        text: TextSpan(text: label, style: labelStyle),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(2, y - tp.height / 2));
@@ -512,7 +555,6 @@ class _SmoothCurveChartPainter extends CustomPainter {
       isDark ? AppColors.darkMint : AppColors.lightTeal,
     );
 
-    // Sparse X-axis labels
     for (int i = 0; i < points.length; i += 4) {
       final x = leftPad + (chartW / (points.length - 1)) * i;
       final tp = TextPainter(
@@ -536,6 +578,8 @@ class _LeaderboardPreviewView extends StatelessWidget {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -544,68 +588,44 @@ class _LeaderboardPreviewView extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: accent.withAlpha(24),
+            color: accent.withAlpha(20),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: accent.withAlpha(90)),
+            border: Border.all(color: accent.withAlpha(80)),
           ),
           child: Row(
             children: [
-              Icon(Icons.emoji_events_rounded, color: accent),
+              Icon(Icons.groups_rounded, color: accent),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  'You are in the top ${state.selectedDay.topPercentile}% today!',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: accent,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Leaderboard Pending',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Activates automatically once more users join Riodart. Your progress (${state.formattedTotalStudyTime}) is being tracked.',
+                      style: TextStyle(fontSize: 12, color: muted),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        ...state.leaderboardEntries.take(3).map((e) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Text(
-                  'Top ${e.topPercentile}%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    e.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Text(
-                  e.studyTime,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.lightTextSecondary,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             onPressed: () => state.setDestination(AppDestination.leaderboard),
             icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-            label: const Text('Open Full Leaderboard'),
+            label: const Text('Open Leaderboard'),
           ),
         ),
       ],
