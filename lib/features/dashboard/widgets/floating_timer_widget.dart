@@ -24,7 +24,6 @@ class FloatingTimerWidget extends StatelessWidget {
   }
 }
 
-/// Compact floating pill with gradient progress border matching the round timer
 class _MiniFloatingTimerPill extends StatelessWidget {
   const _MiniFloatingTimerPill();
 
@@ -122,6 +121,8 @@ class _PillGradientProgressPainter extends CustomPainter {
       ..strokeWidth = 3;
     canvas.drawRRect(rrect, bgPaint);
 
+    if (progress <= 0) return;
+
     final path = Path()..addRRect(rrect);
     final metrics = path.computeMetrics().toList();
     if (metrics.isEmpty) return;
@@ -145,7 +146,6 @@ class _PillGradientProgressPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
-/// Floating 3D Timer Card / Fullscreen view with draggable top bar
 class _ExpandedFloatingTimer extends StatefulWidget {
   final bool isFullScreen;
 
@@ -164,7 +164,7 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenH = MediaQuery.of(context).size.height;
 
-    final cardHeight = widget.isFullScreen ? screenH * 0.84 : 380.0;
+    final cardHeight = widget.isFullScreen ? screenH * 0.84 : 385.0;
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -184,7 +184,6 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
                 .withAlpha(180),
             width: 1.8,
           ),
-          // 3D Floating Shadow Effect
           boxShadow: [
             BoxShadow(
               color: Colors.black.withAlpha(isDark ? 155 : 55),
@@ -201,7 +200,6 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
         ),
         child: Column(
           children: [
-            // Draggable horizontal bar on top to resize between fullscreen / card / pill
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (d) => _dragDeltaY += d.delta.dy,
@@ -256,49 +254,54 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
 
             const SizedBox(height: 6),
 
-            // Timer + Task List Row
             Expanded(
               child: Row(
                 children: [
-                  // Circular Gradient Timer
                   Expanded(
                     flex: 5,
                     child: Center(
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: CustomPaint(
-                          painter: _CircularTimerPainter(
-                            progress: state.timerProgress,
-                            isDark: isDark,
-                          ),
-                          child: Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  state.formattedTimer,
-                                  style: TextStyle(
-                                    fontSize: widget.isFullScreen ? 28 : 22,
-                                    fontWeight: FontWeight.w800,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures()
-                                    ],
-                                    color: isDark
-                                        ? AppColors.darkMint
-                                        : AppColors.lightNavy,
+                      child: GestureDetector(
+                        onTap: () => _showSessionTimerDialog(context, state),
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: CustomPaint(
+                            painter: _CircularTimerPainter(
+                              progress: state.timerProgress,
+                              isDark: isDark,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    state.formattedTimer,
+                                    style: TextStyle(
+                                      fontSize: widget.isFullScreen ? 28 : 22,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
+                                      color: isDark
+                                          ? AppColors.darkMint
+                                          : AppColors.lightNavy,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  state.isTimerRunning ? 'Focusing' : 'Paused',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: isDark
-                                        ? AppColors.darkTextSecondary
-                                        : AppColors.lightTextSecondary,
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    state.isTimerRunning
+                                        ? (state.isCountdownMode
+                                            ? 'Focusing'
+                                            : 'Open Focus')
+                                        : 'Tap to set timer',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : AppColors.lightTextSecondary,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -308,62 +311,92 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
 
                   const SizedBox(width: 12),
 
-                  // Tasks Checklist
                   Expanded(
                     flex: 5,
                     child: Column(
                       children: [
                         Expanded(
-                          child: ListView.separated(
-                            itemCount: state.tasks.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 6),
-                            itemBuilder: (context, index) {
-                              final task = state.tasks[index];
-                              return GestureDetector(
-                                onTap: () => state.toggleTask(task.id),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? AppColors.darkCard
-                                        : AppColors.lightCard,
-                                    borderRadius: BorderRadius.circular(14),
+                          child: state.tasks.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No goals written yet.\nTap + to add your own.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : AppColors.lightTextSecondary,
+                                    ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        task.isCompleted
-                                            ? Icons.check_circle_rounded
-                                            : Icons.radio_button_unchecked,
-                                        size: 17,
-                                        color: task.isCompleted
-                                            ? AppColors.progressStart
-                                            : (isDark
-                                                ? AppColors.darkTextSecondary
-                                                : AppColors.lightTextSecondary),
-                                      ),
-                                      const SizedBox(width: 7),
-                                      Expanded(
-                                        child: Text(
-                                          task.title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            decoration: task.isCompleted
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                          ),
+                                )
+                              : ListView.separated(
+                                  itemCount: state.tasks.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 6),
+                                  itemBuilder: (context, index) {
+                                    final task = state.tasks[index];
+                                    return GestureDetector(
+                                      onTap: () => state.toggleTask(task.id),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? AppColors.darkCard
+                                              : AppColors.lightCard,
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              task.isCompleted
+                                                  ? Icons.check_circle_rounded
+                                                  : Icons
+                                                      .radio_button_unchecked,
+                                              size: 17,
+                                              color: task.isCompleted
+                                                  ? AppColors.progressStart
+                                                  : (isDark
+                                                      ? AppColors
+                                                          .darkTextSecondary
+                                                      : AppColors
+                                                          .lightTextSecondary),
+                                            ),
+                                            const SizedBox(width: 7),
+                                            Expanded(
+                                              child: Text(
+                                                task.title,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  decoration: task.isCompleted
+                                                      ? TextDecoration
+                                                          .lineThrough
+                                                      : null,
+                                                ),
+                                              ),
+                                            ),
+                                            GestureDetector(
+                                              onTap: () =>
+                                                  state.deleteTask(task.id),
+                                              child: Icon(
+                                                Icons.close_rounded,
+                                                size: 15,
+                                                color: isDark
+                                                    ? AppColors
+                                                        .darkTextSecondary
+                                                    : AppColors
+                                                        .lightTextSecondary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    );
+                                  },
                                 ),
-                              );
-                            },
-                          ),
                         ),
                         const SizedBox(height: 6),
                         Row(
@@ -372,7 +405,15 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
                             IconButton.filledTonal(
                               onPressed: () => _showAddTaskDialog(context, state),
                               icon: const Icon(Icons.add_rounded, size: 18),
-                              tooltip: 'Add study task',
+                              tooltip: 'Add your goal',
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton.filledTonal(
+                              onPressed: () =>
+                                  _showSessionTimerDialog(context, state),
+                              icon: const Icon(Icons.timer_outlined, size: 18),
+                              tooltip: 'Set session duration',
                               visualDensity: VisualDensity.compact,
                             ),
                             const SizedBox(width: 6),
@@ -380,7 +421,7 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
                               onPressed: () =>
                                   state.setOverlayMode(TimerOverlayMode.pill),
                               icon: const Icon(Icons.minimize_rounded, size: 18),
-                              tooltip: 'Collapse to floating pill',
+                              tooltip: 'Collapse to mini pill',
                               visualDensity: VisualDensity.compact,
                             ),
                           ],
@@ -394,14 +435,15 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
 
             const SizedBox(height: 10),
 
-            // Period Timeline Bar
             Row(
               children: [
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(99),
                     child: LinearProgressIndicator(
-                      value: 1 - state.timerProgress,
+                      value: state.isCountdownMode
+                          ? (1 - state.timerProgress).clamp(0.0, 1.0)
+                          : state.timerProgress,
                       minHeight: 6,
                       backgroundColor:
                           (isDark ? Colors.white : Colors.black).withAlpha(25),
@@ -416,10 +458,8 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
 
             const SizedBox(height: 12),
 
-            // Bottom Action Controls (+2m, Long-Press Focus Music, Emergency Stop)
             Row(
               children: [
-                // +2m button
                 InkWell(
                   onTap: state.addTwoMinutes,
                   borderRadius: BorderRadius.circular(14),
@@ -447,7 +487,6 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
                 ),
                 const SizedBox(width: 8),
 
-                // Music button: tap to toggle, HOLD to change focus music
                 GestureDetector(
                   onTap: state.toggleFocusMusic,
                   onLongPress: () => _showMusicPicker(context, state),
@@ -491,7 +530,6 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
 
                 const Spacer(),
 
-                // Emergency Stop -> 5s Ad -> Parent QR Verification
                 InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onTap: () {
@@ -532,6 +570,51 @@ class _ExpandedFloatingTimerState extends State<_ExpandedFloatingTimer> {
       ),
     );
   }
+}
+
+void _showSessionTimerDialog(BuildContext context, AppState state) {
+  final controller = TextEditingController();
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Set Focus Timer'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Duration in minutes',
+              hintText: 'Leave 0 for open stopwatch (00:00:00)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            state.setSessionTargetMinutes(0);
+            Navigator.pop(ctx);
+          },
+          child: const Text('Open (00:00)'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final mins = int.tryParse(controller.text.trim()) ?? 0;
+            state.setSessionTargetMinutes(mins);
+            Navigator.pop(ctx);
+          },
+          child: const Text('Set'),
+        ),
+      ],
+    ),
+  );
 }
 
 void _showMusicPicker(BuildContext context, AppState state) {
@@ -581,12 +664,12 @@ void _showAddTaskDialog(BuildContext context, AppState state) {
   showDialog(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Add Study Goal'),
+      title: const Text('Write Your Study Goal'),
       content: TextField(
         controller: controller,
         autofocus: true,
         decoration: const InputDecoration(
-          hintText: 'e.g., Physics Chapter 4 Notes',
+          hintText: 'Enter what you want to finish',
         ),
       ),
       actions: [
@@ -622,6 +705,8 @@ class _CircularTimerPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 11;
     canvas.drawCircle(center, radius, trackPaint);
+
+    if (progress <= 0) return;
 
     final rect = Rect.fromCircle(center: center, radius: radius);
     final arcPaint = Paint()
