@@ -28,6 +28,11 @@ jobs:
       - name: Ensure assets directory exists
         run: mkdir -p assets/images
 
+      - name: Install Pillow for App Icon Generation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-pil
+
       - name: Generate Android scaffolding if missing
         run: |
           if [ ! -d "android" ]; then
@@ -40,11 +45,13 @@ jobs:
 
       - name: Configure AndroidManifest, Release Build, and App Icon
         run: |
-          python3 -m pip install -q pillow || true
           python3 - << 'EOF'
+          import glob
           import os
+          import shutil
+          from PIL import Image, ImageDraw
 
-          # 1. Configure AndroidManifest.xml (Permissions, AdMob ID, Disable Impeller)
+          # 1. Configure AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           with open(manifest_path, "r") as f:
               content = f.read()
@@ -70,7 +77,7 @@ jobs:
           with open(manifest_path, "w") as f:
               f.write(content)
 
-          # 2. Prevent R8 from stripping AdMob/WebView native classes in release APK
+          # 2. Prevent R8 from stripping AdMob/WebView native classes
           gradle_kts = "android/app/build.gradle.kts"
           if os.path.exists(gradle_kts):
               with open(gradle_kts, "r") as f:
@@ -84,32 +91,83 @@ jobs:
                   with open(gradle_kts, "w") as f:
                       f.write(g)
 
-          # 3. Apply uploaded logo as Android launcher icon
+          # 3. Find uploaded logo or generate crisp Riodart logo so icon is never Flutter default
+          def render_riodart_logo(dark=True):
+              sz = 512
+              bg = (14, 29, 39, 255) if dark else (250, 249, 246, 255)
+              outer = (243, 246, 249, 255) if dark else (26, 43, 60, 255)
+              inner = (184, 235, 208, 255) if dark else (42, 140, 125, 255)
+              coral = (237, 85, 59, 255)
+              im = Image.new("RGBA", (sz, sz), bg)
+              d = ImageDraw.Draw(im)
+              cx, cy = int(sz * 0.48), int(sz * 0.52)
+              r1, r2 = int(sz * 0.36), int(sz * 0.22)
+              d.arc([cx - r1, cy - r1, cx + r1, cy + r1], start=350, end=285, fill=outer, width=42)
+              d.arc([cx - r2, cy - r2, cx + r2, cy + r2], start=355, end=275, fill=inner, width=38)
+              r3 = int(sz * 0.11)
+              d.ellipse([cx - r3, cy - r3, cx + r3, cy + r3], fill=coral)
+              d.line([(cx, cy), (int(sz * 0.78), int(sz * 0.22))], fill=coral, width=30)
+              d.polygon([
+                  (int(sz * 0.67), int(sz * 0.18)),
+                  (int(sz * 0.87), int(sz * 0.05)),
+                  (int(sz * 0.86), int(sz * 0.17)),
+                  (int(sz * 0.95), int(sz * 0.18)),
+                  (int(sz * 0.82), int(sz * 0.33)),
+                  (int(sz * 0.72), int(sz * 0.27)),
+              ], fill=coral)
+              return im
+
           src_logo = None
-          for candidate in ["assets/images/logo_dark.png", "assets/images/logo_light.png"]:
+          for candidate in [
+              "assets/images/logo_dark.png",
+              "assets/images/logo_light.png",
+          ]:
               if os.path.exists(candidate):
                   src_logo = candidate
                   break
 
+          if not src_logo:
+              for folder in ["assets/images", "assets/icons", "assets", "."]:
+                  for ext in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+                      matches = sorted(glob.glob(os.path.join(folder, ext)))
+                      if matches:
+                          src_logo = matches[0]
+                          break
+                  if src_logo:
+                      break
+
           if src_logo:
-              try:
-                  from PIL import Image
-                  img = Image.open(src_logo).convert("RGBA")
-                  sizes = {
-                      "mipmap-mdpi": 48,
-                      "mipmap-hdpi": 72,
-                      "mipmap-xhdpi": 96,
-                      "mipmap-xxhdpi": 144,
-                      "mipmap-xxxhdpi": 192,
-                  }
-                  for folder, sz in sizes.items():
-                      out_dir = f"android/app/src/main/res/{folder}"
-                      if os.path.isdir(out_dir):
-                          img.resize((sz, sz), Image.LANCZOS).save(
-                              f"{out_dir}/ic_launcher.png", "PNG"
-                          )
-              except Exception as e:
-                  print("Launcher icon skipped:", e)
+              print(f"Using uploaded logo for Android app icon: {src_logo}")
+              img = Image.open(src_logo).convert("RGBA")
+              w, h = img.size
+              side = min(w, h)
+              left = (w - side) // 2
+              top = (h - side) // 2
+              img = img.crop((left, top, left + side, top + side))
+          else:
+              print("No uploaded logo found; generating Riodart logo icon.")
+              img = render_riodart_logo(dark=True)
+              img.save("assets/images/logo_dark.png", "PNG")
+              render_riodart_logo(dark=False).save("assets/images/logo_light.png", "PNG")
+
+          # Delete default Flutter adaptive icon XML so Android displays our PNG icon
+          anydpi = "android/app/src/main/res/mipmap-anydpi-v26"
+          if os.path.isdir(anydpi):
+              shutil.rmtree(anydpi)
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = f"android/app/src/main/res/{folder}"
+              os.makedirs(out_dir, exist_ok=True)
+              resized = img.resize((sz, sz), Image.LANCZOS)
+              resized.save(f"{out_dir}/ic_launcher.png", "PNG")
+              resized.save(f"{out_dir}/ic_launcher_round.png", "PNG")
           EOF
 
       - name: Install dependencies
