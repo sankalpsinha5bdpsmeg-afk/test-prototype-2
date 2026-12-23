@@ -9,7 +9,7 @@ class YoutubeHubScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final cardColor = isDark ? const Color(0xFF142733) : AppColors.lightSurface;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
@@ -21,19 +21,19 @@ class YoutubeHubScreen extends StatelessWidget {
             const Expanded(
               child: Text(
                 'YouTube Learning Hub',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
               ),
             ),
             FilledButton.tonalIcon(
               onPressed: () => _showAddLectureDialog(context, state),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add'),
+              label: const Text('Add Link'),
             ),
           ],
         ),
         const SizedBox(height: 6),
         Text(
-          'Add your own study lectures for a distraction-free queue.',
+          'Paste YouTube study video links for a distraction-free queue.',
           style: TextStyle(color: muted),
         ),
         const SizedBox(height: 16),
@@ -43,18 +43,21 @@ class YoutubeHubScreen extends StatelessWidget {
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: (isDark ? Colors.white : Colors.black).withAlpha(14),
+              ),
             ),
             child: Column(
               children: [
-                Icon(Icons.video_library_outlined, size: 42, color: muted),
+                Icon(Icons.link_rounded, size: 40, color: muted),
                 const SizedBox(height: 10),
                 const Text(
-                  'No study videos added yet',
+                  'No study links added yet',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Tap Add to save your own lecture title, subject, or link.',
+                  'Tap Add Link and paste any YouTube lecture URL.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: muted),
                 ),
@@ -69,20 +72,23 @@ class YoutubeHubScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: (isDark ? Colors.white : Colors.black).withAlpha(14),
+                ),
               ),
               child: Row(
                 children: [
                   Container(
-                    width: 60,
-                    height: 48,
+                    width: 56,
+                    height: 46,
                     decoration: BoxDecoration(
-                      color: AppColors.coral.withAlpha(35),
+                      color: AppColors.coral.withAlpha(32),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(
                       Icons.play_circle_fill_rounded,
                       color: AppColors.coral,
-                      size: 30,
+                      size: 28,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -92,6 +98,8 @@ class YoutubeHubScreen extends StatelessWidget {
                       children: [
                         Text(
                           item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
@@ -99,9 +107,11 @@ class YoutubeHubScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          item.note.isEmpty
-                              ? item.subject
-                              : '${item.subject} • ${item.note}',
+                          item.subject.isEmpty
+                              ? item.link
+                              : '${item.subject} • ${item.link}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: muted),
                         ),
                       ],
@@ -121,59 +131,73 @@ class YoutubeHubScreen extends StatelessWidget {
   }
 
   void _showAddLectureDialog(BuildContext context, AppState state) {
+    final linkCtrl = TextEditingController();
     final titleCtrl = TextEditingController();
     final subjectCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
+    String? linkError;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Study Video'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Lecture Title',
-                hintText: 'Enter topic or video title',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Study Video'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: linkCtrl,
+                autofocus: true,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: 'YouTube Link *',
+                  hintText: 'https://youtube.com/watch?v=...',
+                  errorText: linkError,
+                ),
               ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Title (optional)',
+                  hintText: 'Leave blank to use link',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: subjectCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Subject (optional)',
+                  hintText: 'e.g., Physics, Maths',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: subjectCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Subject',
-                hintText: 'e.g., Physics, Maths',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: noteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Link or Channel (optional)',
-              ),
+            FilledButton(
+              onPressed: () {
+                final raw = linkCtrl.text.trim();
+                if (raw.isEmpty ||
+                    (!raw.contains('youtu') && !raw.startsWith('http'))) {
+                  setDialogState(() {
+                    linkError = 'Please paste a valid YouTube link';
+                  });
+                  return;
+                }
+                state.addLecture(
+                  link: raw,
+                  title: titleCtrl.text,
+                  subject: subjectCtrl.text,
+                );
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              state.addLecture(
-                title: titleCtrl.text,
-                subject: subjectCtrl.text,
-                note: noteCtrl.text,
-              );
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
