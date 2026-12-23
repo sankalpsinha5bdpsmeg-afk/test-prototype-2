@@ -3,7 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/theme/app_theme.dart';
-import 'package:riodart/features/dashboard/screens/dashboard_screen.dart';
+import 'package:riodart/features/onboarding/screens/splash_screen.dart';
 import 'package:riodart/services/app_state.dart';
 
 final ValueNotifier<bool> adsReadyNotifier = ValueNotifier<bool>(false);
@@ -22,9 +22,8 @@ void main() {
 
   runApp(const RiodartApp());
 
-  // Initialize AdMob after UI renders so startup never hangs or crashes
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    Future<void>.delayed(const Duration(milliseconds: 800), () async {
+    Future<void>.delayed(const Duration(milliseconds: 900), () async {
       try {
         await MobileAds.instance.initialize();
         adsReadyNotifier.value = true;
@@ -59,14 +58,14 @@ class _RiodartAppState extends State<RiodartApp> {
         animation: _appState,
         builder: (context, _) {
           return MaterialApp(
-            title: 'Riodart',
+            title: 'RioDart',
             debugShowCheckedModeBanner: false,
             scrollBehavior: const ParabolicScrollBehavior(),
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),
             themeMode:
                 _appState.isDarkMode ? ThemeMode.dark : ThemeMode.light,
-            home: const DashboardShellScreen(),
+            home: const SplashScreen(),
           );
         },
       ),
