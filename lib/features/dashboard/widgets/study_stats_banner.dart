@@ -10,25 +10,19 @@ class StudyStatsBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final cardColor = isDark ? const Color(0xFF142733) : AppColors.lightSurface;
     final primaryText = isDark ? AppColors.darkMint : AppColors.lightNavy;
     final subText =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final milestone = state.nextMilestone;
 
-    final targetHoursText = state.hasCustomTarget
-        ? '${state.customTargetHours.toStringAsFixed(state.customTargetHours % 1 == 0 ? 0 : 1)}h'
-        : '--h';
-
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: isDark
-              ? AppColors.darkMint.withAlpha(25)
-              : AppColors.lightNavy.withAlpha(20),
+          color: (isDark ? Colors.white : Colors.black).withAlpha(14),
         ),
       ),
       child: Column(
@@ -40,39 +34,38 @@ class StudyStatsBanner extends StatelessWidget {
               Expanded(
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.end,
-                  spacing: 8,
+                  spacing: 10,
                   children: [
                     Text(
                       state.formattedTotalStudyTime,
                       style: TextStyle(
-                        fontSize: 34,
+                        fontSize: 38,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: -0.8,
+                        letterSpacing: -1.0,
+                        height: 1.05,
                         color: primaryText,
                       ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
-                        'Studied',
+                        'focused',
                         style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w500,
-                          color: subText,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w400,
+                          color: isDark
+                              ? const Color(0xFFC5DCE6)
+                              : AppColors.lightTextSecondary,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => _showTargetDialog(context, state),
-                child: SwordBadge(color: milestone.color, size: 42),
-              ),
+              SwordBadge(color: milestone.color, size: 40),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -81,8 +74,8 @@ class StudyStatsBanner extends StatelessWidget {
                   child: Container(
                     height: 8,
                     color: isDark
-                        ? Colors.white.withAlpha(24)
-                        : Colors.black.withAlpha(20),
+                        ? const Color(0xFF0E1D27)
+                        : Colors.black.withAlpha(18),
                     child: FractionallySizedBox(
                       alignment: Alignment.centerLeft,
                       widthFactor: state.milestoneProgress,
@@ -100,11 +93,11 @@ class StudyStatsBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Text(
-                targetHoursText,
+                '${milestone.targetHours}h',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   color: primaryText,
                 ),
@@ -114,91 +107,17 @@ class StudyStatsBanner extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 15, color: milestone.color),
+              Text(
+                '${state.hoursRemainingForMilestone.toStringAsFixed(1)} more hrs to',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: subText,
+                ),
+              ),
               const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  state.hasCustomTarget
-                      ? '${state.customTargetName.isEmpty ? "My Target" : state.customTargetName} • '
-                          '${state.hoursRemainingForTarget.toStringAsFixed(1)} hrs left'
-                      : 'No target set yet — tap Set Target to create yours',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: subText,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () => _showTargetDialog(context, state),
-                icon: const Icon(Icons.edit_rounded, size: 14),
-                label: Text(
-                  state.hasCustomTarget ? 'Edit' : 'Set Target',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
+              SwordBadge(color: milestone.color, size: 17),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showTargetDialog(BuildContext context, AppState state) {
-    final nameController = TextEditingController(
-      text: state.hasCustomTarget ? state.customTargetName : '',
-    );
-    final hoursController = TextEditingController(
-      text: state.hasCustomTarget
-          ? state.customTargetHours.toStringAsFixed(
-              state.customTargetHours % 1 == 0 ? 0 : 1,
-            )
-          : '',
-    );
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Set Your Study Target'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Target Name',
-                hintText: 'e.g., Gold Sword or Finals Prep',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: hoursController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Target Hours',
-                hintText: 'Enter hours (e.g., 20)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final hrs = double.tryParse(hoursController.text.trim()) ?? 0;
-              state.setCustomTarget(nameController.text, hrs);
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
           ),
         ],
       ),
