@@ -11,14 +11,15 @@ class WeeklyOverviewSection extends StatefulWidget {
 }
 
 class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
-  int _selectedSegment = 0; // 0: Daily Stats, 1: Improvement Graph, 2: Leaderboard
+  int _selectedSegment = 0; // 0: Daily Stats, 1: Graph, 2: Leaderboard
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final activeBg = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final cardColor = isDark ? const Color(0xFF142733) : AppColors.lightSurface;
+    final stripBg = isDark ? const Color(0xFF0E1D27) : const Color(0xFFEAF0EE);
+    final activeBg = isDark ? const Color(0xFFC2EBD2) : AppColors.lightTeal;
     final activeText = isDark ? AppColors.darkBg : Colors.white;
     final mutedText =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
@@ -28,63 +29,75 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: isDark
-              ? AppColors.darkMint.withAlpha(25)
-              : AppColors.lightNavy.withAlpha(20),
+          color: (isDark ? Colors.white : Colors.black).withAlpha(14),
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Upper 7-Day Strip (Real Calendar Dates)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(days.length, (index) {
-              final day = days[index];
-              final isSelected = index == state.selectedDayIndex;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => state.selectDay(index),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isSelected ? activeBg : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          '${day.dayNumber}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: isSelected ? activeText : mutedText,
+          // Shaded 7-day calendar strip with color depth
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(
+              color: stripBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: (isDark ? Colors.white : Colors.black).withAlpha(12),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: List.generate(days.length, (index) {
+                final day = days[index];
+                final isSelected = index == state.selectedDayIndex;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => state.selectDay(index),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? activeBg
+                            : (isDark
+                                ? const Color(0xFF132531).withAlpha(140)
+                                : Colors.white.withAlpha(140)),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            '${day.dayNumber}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isSelected ? activeText : mutedText,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          day.dayLetter,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: isSelected
-                                ? activeText
-                                : (isDark
-                                    ? AppColors.darkTextPrimary
-                                    : AppColors.lightNavy),
+                          const SizedBox(height: 4),
+                          Text(
+                            day.dayLetter,
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: isSelected
+                                  ? activeText
+                                  : (isDark
+                                      ? AppColors.darkTextPrimary
+                                      : AppColors.lightNavy),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
+            ),
           ),
 
           const SizedBox(height: 14),
@@ -94,7 +107,7 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: isDark
-                  ? AppColors.darkBg.withAlpha(180)
+                  ? const Color(0xFF0E1D27).withAlpha(200)
                   : AppColors.lightCard,
               borderRadius: BorderRadius.circular(14),
             ),
@@ -122,7 +135,7 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
           const SizedBox(height: 14),
 
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
+            duration: const Duration(milliseconds: 240),
             switchInCurve: Curves.easeOutCubic,
             child: _selectedSegment == 0
                 ? const _DailyStatsView(key: ValueKey('daily'))
@@ -158,7 +171,7 @@ class _SegmentTab extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? (isDark ? AppColors.darkCard : AppColors.lightSurface)
+                ? (isDark ? const Color(0xFF1C3544) : AppColors.lightSurface)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
@@ -285,9 +298,9 @@ class _DailyStatsView extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: AppColors.coral.withAlpha(32),
+                    color: AppColors.coral.withAlpha(28),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.coral.withAlpha(110)),
+                    border: Border.all(color: AppColors.coral.withAlpha(100)),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -320,7 +333,6 @@ class _ImprovementGraphView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-    final showExtra = state.settings.showExtraInfo;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final headingColor = isDark ? AppColors.darkMint : AppColors.lightNavy;
     final mutedText =
@@ -329,37 +341,19 @@ class _ImprovementGraphView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                "Last 20 days' performance",
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: headingColor,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: showExtra ? 'Hide extra info' : 'Show extra info',
-              onPressed: state.toggleExtraInfo,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                showExtra
-                    ? Icons.visibility_rounded
-                    : Icons.visibility_off_rounded,
-                size: 20,
-                color: isDark ? AppColors.darkMint : AppColors.lightTeal,
-              ),
-            ),
-          ],
+        Text(
+          "Last 20 days' performance",
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: headingColor,
+          ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 10),
         if (!state.hasAnyFocusData)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
             decoration: BoxDecoration(
               color: (isDark ? AppColors.darkBg : AppColors.lightCard)
                   .withAlpha(150),
@@ -367,7 +361,7 @@ class _ImprovementGraphView extends StatelessWidget {
             ),
             child: Column(
               children: [
-                Icon(Icons.show_chart_rounded, size: 34, color: mutedText),
+                Icon(Icons.show_chart_rounded, size: 32, color: mutedText),
                 const SizedBox(height: 8),
                 Text(
                   'No data yet',
@@ -379,7 +373,7 @@ class _ImprovementGraphView extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Data analysis starts automatically as soon as you begin your first focus session.',
+                  'Your smooth performance curve starts automatically once you focus.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: mutedText),
                 ),
@@ -409,20 +403,18 @@ class _ImprovementGraphView extends StatelessWidget {
               ),
             ),
           ),
-          if (showExtra) ...[
-            const SizedBox(height: 10),
-            Center(
-              child: Text(
-                'Total tracked focus: ${state.formattedTotalStudyTime} across ${state.totalCompletedSessions} sessions.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: mutedText,
-                ),
+          const SizedBox(height: 10),
+          Center(
+            child: Text(
+              'Total tracked focus: ${state.formattedTotalStudyTime} across ${state.totalCompletedSessions} sessions.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: mutedText,
               ),
             ),
-          ],
+          ),
         ],
       ],
     );
@@ -461,7 +453,6 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
-/// Renders smooth cubic Bezier curves scaling cleanly from real user logs
 class _SmoothCurveChartPainter extends CustomPainter {
   final List<PerformancePoint> points;
   final bool isDark;
@@ -588,9 +579,9 @@ class _LeaderboardPreviewView extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: accent.withAlpha(20),
+            color: accent.withAlpha(18),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: accent.withAlpha(80)),
+            border: Border.all(color: accent.withAlpha(70)),
           ),
           child: Row(
             children: [
@@ -610,7 +601,7 @@ class _LeaderboardPreviewView extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Activates automatically once more users join Riodart. Your progress (${state.formattedTotalStudyTime}) is being tracked.',
+                      'Activates automatically once more users join RioDart. Tracked: ${state.formattedTotalStudyTime}.',
                       style: TextStyle(fontSize: 12, color: muted),
                     ),
                   ],
