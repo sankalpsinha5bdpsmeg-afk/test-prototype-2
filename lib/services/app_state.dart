@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/models/study_models.dart';
+import 'package:riodart/services/auth_service.dart';
+import 'package:riodart/services/native_bridge.dart';
+import 'package:riodart/services/sword_engine.dart';
 
 enum AppDestination { dashboard, idnfls, youtube, leaderboard, settings }
 
@@ -53,12 +57,19 @@ class PomodoroSegment {
   const PomodoroSegment({required this.isBreak, required this.minutes});
 
   int get totalSeconds => minutes * 60;
+
+  Map<String, dynamic> toMap() => {'isBreak': isBreak, 'minutes': minutes};
+
+  factory PomodoroSegment.fromMap(Map<String, dynamic> m) => PomodoroSegment(
+        isBreak: m['isBreak'] as bool? ?? false,
+        minutes: (m['minutes'] as num?)?.toInt() ?? 25,
+      );
 }
 
 class PomodoroPresetOption {
   final int blockCount;
   final int totalMinutes;
-  final String formulaLabel; // e.g., "40+10+40"
+  final String formulaLabel;
 
   const PomodoroPresetOption({
     required this.blockCount,
@@ -93,10 +104,11 @@ class AppState extends ChangeNotifier {
   bool isDarkMode = true;
   AppDestination currentDestination = AppDestination.dashboard;
 
-  // One-time onboarding state & answers
+  // Onboarding & Account
   bool hasCompletedOnboarding = false;
+  UserAccount account = const UserAccount();
   String onboardingHeardFrom = '';
-  String onboardingBirthYear = '';
+  String onboardingBirthDob = '';
   List<String> onboardingExams = [];
   String onboardingFrequency = '';
   String onboardingSingleGo = '';
@@ -106,19 +118,28 @@ class AppState extends ChangeNotifier {
   int dailyGoalHours = 2;
   StudyPlanType studyPlan = StudyPlanType.focusAchiever;
 
-  // Progression: every 3 completed study blocks grows block length by +5 min (cap 60m)
-  int completedStudyBlocksTotal = 0;
-
-  // Starts at 0 for a first-time user
+  // Study progression & stats (starts at 0)
   int totalStudySeconds = 0;
-  int selectedDayIndex = 6; // Today
+  int completedStudyBlocksTotal = 0;
+  int selectedDayIndex = 6;
   DashboardSettings settings = const DashboardSettings();
 
-  // Real daily logs keyed by 'YYYY-MM-DD'
   final Map<String, int> _dailyFocusSeconds = {};
   final Map<String, int> _dailySessions = {};
+  final Map<String, bool> _dailyCleanFocus = {};
+  final Map<String, int> _dailyTotalScreenMs = {};
+  final Map<String, int> _dailyDistractingMs = {};
 
-  // Pomodoro Engine State (replaces raw open timer)
+  // Native permissions & installed apps
+  bool hasUsagePermission = false;
+  bool hasOverlayPermission = false;
+  bool isScreenTimeLoading = false;
+  bool isLoadingApps = false;
+  List<String> selectedBlockedPackages =
+      List<String>.from(AppConstants.commonDistractingPackages);
+  List<InstalledAppEntry> installedApps = [];
+
+  // Background-safe Pomodoro state
   TimerOverlayMode overlayMode = TimerOverlayMode.pill;
   bool isTimerRunning = false;
   List<PomodoroSegment> activeSegments = const [
@@ -127,43 +148,36 @@ class AppState extends ChangeNotifier {
   int currentSegmentIndex = 0;
   int segmentRemainingSeconds = 40 * 60;
   DateTime? sessionStartTime;
+  int activeSegmentStartEpochMs = 0;
+  int activeSegmentEndEpochMs = 0;
   DateTime? _lastTickTime;
   int _unsavedTicks = 0;
   Timer? _ticker;
 
-  // Focus Music
+  // Music & student-created lists
   String selectedFocusMusic = AppConstants.focusMusicTracks.first;
   bool isFocusMusicPlaying = false;
-
-  // Empty by default — written only by the student
   final List<StudyTask> tasks = [];
   final List<SavedLecture> lectures = [];
 
-  // Activates once community backend / more users join
+  // Leaderboard activates once multi-user backend joins
   final bool isLeaderboardActive = false;
 
   static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-  String _dateKey(DateTime dt) {
-    final y = dt.year.toString().padLeft(4, '0');
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
-  }
+  String _dateKey(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
   String _todayKey() => _dateKey(DateTime.now());
 
-  /// Current study block duration grows by +5m every 3 successfully completed blocks
   int get currentStudyBlockMinutes {
     final bonusSteps = completedStudyBlocksTotal ~/ 3;
     return (studyPlan.baseStudyMinutes + bonusSteps * 5).clamp(15, 60);
   }
 
-  int get currentBreakBlockMinutes {
-    return currentStudyBlockMinutes >= 35 ? 10 : studyPlan.baseBreakMinutes;
-  }
+  int get currentBreakBlockMinutes =>
+      currentStudyBlockMinutes >= 35 ? 10 : studyPlan.baseBreakMinutes;
 
-  /// Dynamic presets: S, S+B+S, S+B+S+B+S (e.g., 40, 90, 140 for Focus Achiever)
   List<PomodoroPresetOption> get pomodoroPresets {
     final s = currentStudyBlockMinutes;
     final b = currentBreakBlockMinutes;
@@ -186,13 +200,8 @@ class AppState extends ChangeNotifier {
   PomodoroSegment get currentSegment =>
       activeSegments[currentSegmentIndex.clamp(0, activeSegments.length - 1)];
 
-  int get totalSessionPlannedSeconds {
-    int sum = 0;
-    for (final seg in activeSegments) {
-      sum += seg.totalSeconds;
-    }
-    return sum;
-  }
+  int get totalSessionPlannedSeconds =>
+      activeSegments.fold(0, (acc, seg) => acc + seg.totalSeconds);
 
   int get totalSessionRemainingSeconds {
     int sum = segmentRemainingSeconds;
@@ -200,6 +209,14 @@ class AppState extends ChangeNotifier {
       sum += activeSegments[i].totalSeconds;
     }
     return sum;
+  }
+
+  int get sessionEndEpochMs {
+    if (isTimerRunning && activeSegmentEndEpochMs > 0) {
+      return activeSegmentEndEpochMs;
+    }
+    return DateTime.now().millisecondsSinceEpoch +
+        (segmentRemainingSeconds * 1000);
   }
 
   double get overallTimelineProgress {
@@ -224,7 +241,7 @@ class AppState extends ChangeNotifier {
       }
     }
     if (currentSegment.isBreak) {
-      return 'Break (${currentSegment.minutes}m)';
+      return 'Break · ${currentSegment.minutes}m';
     }
     return totalStudies > 1
         ? 'Study $studyIndex/$totalStudies'
@@ -235,31 +252,128 @@ class AppState extends ChangeNotifier {
 
   double get totalStudyHours => totalStudySeconds / 3600.0;
 
-  bool get hasAnyFocusData => totalStudySeconds > 0;
+  bool get hasAnyFocusData =>
+      totalStudySeconds > 0 ||
+      _dailyTotalScreenMs.values.any((ms) => ms > 0);
 
-  int get totalCompletedSessions {
-    int sum = 0;
-    for (final v in _dailySessions.values) {
-      sum += v;
+  int get totalCompletedSessions =>
+      _dailySessions.values.fold(0, (a, b) => a + b);
+
+  int get daysWithTwoPlusSessions =>
+      _dailySessions.values.where((c) => c >= 2).length;
+
+  int get currentStreak => _computeCurrentStreak(DateTime.now());
+
+  int get bestFocusStreak => _computeBestStreak(_dailySessions.keys
+      .where((k) => (_dailySessions[k] ?? 0) > 0 || (_dailyFocusSeconds[k] ?? 0) >= 60)
+      .toSet());
+
+  int get violationFreeStreak => _computeBestStreak(_dailyCleanFocus.entries
+      .where((e) => e.value && (_dailySessions[e.key] ?? 0) > 0)
+      .map((e) => e.key)
+      .toSet());
+
+  int get activeDaysLast30 {
+    final now = DateTime.now();
+    int count = 0;
+    for (int i = 0; i < 30; i++) {
+      final k = _dateKey(now.subtract(Duration(days: i)));
+      if ((_dailyFocusSeconds[k] ?? 0) >= 60 || (_dailySessions[k] ?? 0) > 0) {
+        count++;
+      }
     }
-    return sum;
+    return count;
   }
 
-  SwordMilestone get nextMilestone {
-    for (final m in AppConstants.swordMilestones) {
-      if (totalStudyHours < m.targetHours) return m;
+  int get consecutiveWeeksUnder10h {
+    if (!hasUsagePermission) return 0;
+    final now = DateTime.now();
+    int weeks = 0;
+    for (int w = 0; w < 4; w++) {
+      int sumMs = 0;
+      int daysWithData = 0;
+      for (int d = 0; d < 7; d++) {
+        final k = _dateKey(now.subtract(Duration(days: w * 7 + d)));
+        if (_dailyTotalScreenMs.containsKey(k)) daysWithData++;
+        sumMs += _dailyDistractingMs[k] ?? 0;
+      }
+      if (daysWithData >= 5 && sumMs < 10 * 3600 * 1000) {
+        weeks++;
+      } else {
+        break;
+      }
     }
-    return AppConstants.swordMilestones.last;
+    return weeks;
   }
 
-  double get milestoneProgress {
-    final target = nextMilestone.targetHours.toDouble();
-    if (target <= 0) return 0.0;
-    return (totalStudyHours / target).clamp(0.0, 1.0);
+  int get totalXp {
+    final dailyGoalSecs = dailyGoalHours * 3600;
+    int goalsMet = 0;
+    int threeBonus = 0;
+    for (final k in {..._dailyFocusSeconds.keys, ..._dailySessions.keys}) {
+      if ((_dailyFocusSeconds[k] ?? 0) >= dailyGoalSecs) goalsMet++;
+      if ((_dailySessions[k] ?? 0) >= 3) threeBonus++;
+    }
+    final sevenMilestones = bestFocusStreak ~/ 7;
+    final thirtyMilestones = bestFocusStreak ~/ 30;
+    return SwordEngine.computeXp(
+      totalCompletedSessions: totalCompletedSessions,
+      dailyGoalsMetCount: goalsMet,
+      threeSessionBonusDays: threeBonus,
+      sevenDayMilestones: sevenMilestones,
+      thirtyDayMilestones: thirtyMilestones,
+    );
   }
 
-  double get hoursRemainingForMilestone {
-    return (nextMilestone.targetHours - totalStudyHours).clamp(0.0, 9999.0);
+  SwordEvaluation get swordEvaluation => SwordEngine.evaluate(
+        totalFocusHours: totalStudyHours,
+        daysWithTwoPlusSessions: daysWithTwoPlusSessions,
+        bestFocusStreak: bestFocusStreak,
+        currentFocusStreak: currentStreak,
+        bestCleanFocusStreak: violationFreeStreak,
+        consecutiveWeeksUnder10hDistracting: consecutiveWeeksUnder10h,
+        activeDaysLast30: activeDaysLast30,
+        totalXp: totalXp,
+        hasUsagePermission: hasUsagePermission,
+      );
+
+  int _computeCurrentStreak(DateTime now) {
+    int streak = 0;
+    for (int i = 0; i < 365; i++) {
+      final k = _dateKey(now.subtract(Duration(days: i)));
+      final active =
+          (_dailyFocusSeconds[k] ?? 0) >= 60 || (_dailySessions[k] ?? 0) > 0;
+      if (active) {
+        streak++;
+      } else if (i == 0) {
+        continue;
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  int _computeBestStreak(Set<String> keys) {
+    if (keys.isEmpty) return 0;
+    final dates = keys
+        .map((k) => DateTime.tryParse(k))
+        .whereType<DateTime>()
+        .toList()
+      ..sort();
+    if (dates.isEmpty) return 0;
+    int best = 1;
+    int run = 1;
+    for (int i = 1; i < dates.length; i++) {
+      final diff = dates[i].difference(dates[i - 1]).inDays;
+      if (diff == 1) {
+        run++;
+        if (run > best) best = run;
+      } else if (diff > 1) {
+        run = 1;
+      }
+    }
+    return best;
   }
 
   List<DayStudyStats> get weeklyStats {
@@ -267,15 +381,18 @@ class AppState extends ChangeNotifier {
     return List.generate(7, (i) {
       final date = now.subtract(Duration(days: 6 - i));
       final key = _dateKey(date);
-      final secs = _dailyFocusSeconds[key] ?? 0;
-      final sessions = _dailySessions[key] ?? 0;
+      final focusH = (_dailyFocusSeconds[key] ?? 0) / 3600.0;
+      final totalH = (_dailyTotalScreenMs[key] ?? 0) / 3600000.0;
+      final distH = (_dailyDistractingMs[key] ?? 0) / 3600000.0;
       return DayStudyStats(
+        dateKey: key,
         dayLetter: _dayLetters[date.weekday - 1],
         dayNumber: date.day,
-        focusHours: secs / 3600.0,
-        screenHours: 0.0,
-        completedSessions: sessions,
-        topPercentile: 0,
+        focusHours: focusH,
+        totalScreenHours: totalH,
+        nonFocusScreenHours: math.max(0.0, totalH - focusH),
+        distractingHours: distH,
+        completedSessions: _dailySessions[key] ?? 0,
       );
     });
   }
@@ -285,24 +402,25 @@ class AppState extends ChangeNotifier {
     return List.generate(20, (i) {
       final date = now.subtract(Duration(days: 19 - i));
       final key = _dateKey(date);
-      final secs = _dailyFocusSeconds[key] ?? 0;
+      final focusH = (_dailyFocusSeconds[key] ?? 0) / 3600.0;
+      final totalH = (_dailyTotalScreenMs[key] ?? 0) / 3600000.0;
       return PerformancePoint(
+        dateKey: key,
         label: '${date.day}',
-        focusHours: secs / 3600.0,
-        screenHours: 0.0,
+        focusHours: focusH,
+        totalScreenHours: totalH,
+        // Formula from checklist: Screen time (in graph) = Total screen time - Focus time
+        screenHours: math.max(0.0, totalH - focusH),
       );
     });
   }
 
-  DayStudyStats get selectedDay {
-    final list = weeklyStats;
-    final idx = selectedDayIndex.clamp(0, list.length - 1);
-    return list[idx];
-  }
+  DayStudyStats get selectedDay =>
+      weeklyStats[selectedDayIndex.clamp(0, weeklyStats.length - 1)];
 
   int get selectedDayFocusSeconds {
-    final now = DateTime.now();
-    final date = now.subtract(Duration(days: 6 - selectedDayIndex.clamp(0, 6)));
+    final date = DateTime.now()
+        .subtract(Duration(days: 6 - selectedDayIndex.clamp(0, 6)));
     return _dailyFocusSeconds[_dateKey(date)] ?? 0;
   }
 
@@ -315,8 +433,12 @@ class AppState extends ChangeNotifier {
     final m = (seconds % 3600) ~/ 60;
     final s = seconds % 60;
     if (h == 0 && m == 0) return '${s}s';
-    if (h == 0) return '${m}m ${s}s';
+    if (h == 0) return '${m}m';
     return '${h}h ${m}m';
+  }
+
+  String formatHoursCompact(double hours) {
+    return formatDurationCompact((hours * 3600).round());
   }
 
   String get formattedTotalStudyTime =>
@@ -344,41 +466,40 @@ class AppState extends ChangeNotifier {
     currentSegmentIndex = 0;
     segmentRemainingSeconds = segs.first.totalSeconds;
     sessionStartTime = null;
+    activeSegmentStartEpochMs = 0;
+    activeSegmentEndEpochMs = 0;
   }
 
   void selectPomodoroBlockCount(int count) {
-    _ticker?.cancel();
-    isTimerRunning = false;
-    _lastTickTime = null;
+    _stopRunningInternals();
     _configureDefaultPomodoro(blockCount: count.clamp(1, 3));
+    _saveToDisk();
     notifyListeners();
   }
 
-  /// Allows any custom single session between 15 min and currentStudyBlockMinutes
   void selectCustomShortPomodoro(int minutes) {
-    _ticker?.cancel();
-    isTimerRunning = false;
-    _lastTickTime = null;
+    _stopRunningInternals();
     final clamped = minutes.clamp(15, currentStudyBlockMinutes);
     activeSegments = [PomodoroSegment(isBreak: false, minutes: clamped)];
     currentSegmentIndex = 0;
     segmentRemainingSeconds = clamped * 60;
     sessionStartTime = null;
+    activeSegmentStartEpochMs = 0;
+    activeSegmentEndEpochMs = 0;
+    _saveToDisk();
     notifyListeners();
   }
 
   void setStudyPlan(StudyPlanType plan) {
     studyPlan = plan;
-    if (!isTimerRunning) {
-      _configureDefaultPomodoro(blockCount: 1);
-    }
+    if (!isTimerRunning) _configureDefaultPomodoro(blockCount: 1);
     _saveToDisk();
     notifyListeners();
   }
 
   Future<void> completeOnboarding({
     required String heardFrom,
-    required String birthYear,
+    required String birthDob,
     required List<String> exams,
     required String studyFrequency,
     required String singleGoDuration,
@@ -387,10 +508,11 @@ class AppState extends ChangeNotifier {
     required String bestStudyTime,
     required int dailyStudyHours,
     required StudyPlanType plan,
+    UserAccount? signedInAccount,
   }) async {
     hasCompletedOnboarding = true;
     onboardingHeardFrom = heardFrom;
-    onboardingBirthYear = birthYear;
+    onboardingBirthDob = birthDob;
     onboardingExams = exams;
     onboardingFrequency = studyFrequency;
     onboardingSingleGo = singleGoDuration;
@@ -399,7 +521,139 @@ class AppState extends ChangeNotifier {
     onboardingBestStudyTime = bestStudyTime;
     dailyGoalHours = dailyStudyHours;
     studyPlan = plan;
+    if (signedInAccount != null) {
+      account = signedInAccount;
+    }
     _configureDefaultPomodoro(blockCount: 1);
+    await _saveToDisk();
+    notifyListeners();
+  }
+
+  Future<void> saveAccount(UserAccount updated) async {
+    account = updated;
+    if (updated.dob.isNotEmpty) onboardingBirthDob = updated.dob;
+    await _saveToDisk();
+    notifyListeners();
+  }
+
+  Future<void> updateParentEmail(String parentEmail) async {
+    account = account.copyWith(parentEmail: parentEmail.trim());
+    await AuthService.registerLocalAccount(account: account);
+    await _saveToDisk();
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    account = account.copyWith(isSignedIn: false);
+    await _saveToDisk();
+    notifyListeners();
+  }
+
+  Future<void> refreshPermissionsAndScreenTime() async {
+    hasUsagePermission = await NativeBridge.hasUsagePermission();
+    hasOverlayPermission = await NativeBridge.hasOverlayPermission();
+    if (hasUsagePermission) {
+      isScreenTimeLoading = true;
+      notifyListeners();
+      final days = await NativeBridge.getDailyScreenTime(selectedBlockedPackages);
+      for (final d in days) {
+        if (d.dateKey.isNotEmpty) {
+          _dailyTotalScreenMs[d.dateKey] = d.totalMs;
+          _dailyDistractingMs[d.dateKey] = d.distractingMs;
+        }
+      }
+      isScreenTimeLoading = false;
+    }
+    notifyListeners();
+  }
+
+  Future<void> requestUsageAccess() async {
+    await NativeBridge.openUsageSettings();
+  }
+
+  Future<void> requestOverlayAccess() async {
+    await NativeBridge.openOverlaySettings();
+  }
+
+  Future<void> loadInstalledApps() async {
+    if (isLoadingApps) return;
+    isLoadingApps = true;
+    notifyListeners();
+    installedApps = await NativeBridge.getInstalledApps();
+    isLoadingApps = false;
+    notifyListeners();
+  }
+
+  Future<void> toggleBlockedPackage(String pkg) async {
+    if (selectedBlockedPackages.contains(pkg)) {
+      selectedBlockedPackages.remove(pkg);
+    } else {
+      selectedBlockedPackages.add(pkg);
+    }
+    await _saveToDisk();
+    await refreshPermissionsAndScreenTime();
+  }
+
+  /// Syncs exact elapsed time when returning from background / closed app
+  Future<void> reconcileBackgroundTimer() async {
+    if (!isTimerRunning || activeSegmentEndEpochMs <= 0) return;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final today = _todayKey();
+
+    while (isTimerRunning && activeSegmentEndEpochMs > 0) {
+      final remMs = activeSegmentEndEpochMs - nowMs;
+      if (remMs > 0) {
+        final newRemSec = (remMs / 1000).ceil();
+        final prevRemSec = segmentRemainingSeconds;
+        final progressed = math.max(0, prevRemSec - newRemSec);
+        if (!currentSegment.isBreak && progressed > 0) {
+          totalStudySeconds += progressed;
+          _dailyFocusSeconds[today] =
+              (_dailyFocusSeconds[today] ?? 0) + progressed;
+        }
+        segmentRemainingSeconds = newRemSec;
+        break;
+      } else {
+        // Segment completed while app was closed
+        final seg = currentSegment;
+        if (!seg.isBreak) {
+          final leftover = math.max(0, segmentRemainingSeconds);
+          totalStudySeconds += leftover;
+          _dailyFocusSeconds[today] =
+              (_dailyFocusSeconds[today] ?? 0) + leftover;
+          _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
+          completedStudyBlocksTotal++;
+          final violated = await NativeBridge.wasBlockedAppOpened(
+            startMs: activeSegmentStartEpochMs,
+            endMs: activeSegmentEndEpochMs,
+            blockedPackages: selectedBlockedPackages,
+          );
+          if (_dailyCleanFocus[today] == null) {
+            _dailyCleanFocus[today] = !violated;
+          } else if (violated) {
+            _dailyCleanFocus[today] = false;
+          }
+        }
+
+        if (currentSegmentIndex + 1 < activeSegments.length) {
+          final finishedEnd = activeSegmentEndEpochMs;
+          currentSegmentIndex++;
+          segmentRemainingSeconds = currentSegment.totalSeconds;
+          activeSegmentStartEpochMs = finishedEnd;
+          activeSegmentEndEpochMs = finishedEnd + currentSegment.totalSeconds * 1000;
+        } else {
+          _stopRunningInternals();
+          _configureDefaultPomodoro(blockCount: 1);
+          break;
+        }
+      }
+    }
+
+    if (isTimerRunning) {
+      _startTickerLoop();
+      _syncNativeTimerAndOverlay();
+    }
     await _saveToDisk();
     notifyListeners();
   }
@@ -410,7 +664,7 @@ class AppState extends ChangeNotifier {
       isDarkMode = prefs.getBool('isDarkMode') ?? true;
       hasCompletedOnboarding = prefs.getBool('hasCompletedOnboarding') ?? false;
       onboardingHeardFrom = prefs.getString('onboardingHeardFrom') ?? '';
-      onboardingBirthYear = prefs.getString('onboardingBirthYear') ?? '';
+      onboardingBirthDob = prefs.getString('onboardingBirthDob') ?? '';
       onboardingExams = prefs.getStringList('onboardingExams') ?? [];
       onboardingFrequency = prefs.getString('onboardingFrequency') ?? '';
       onboardingSingleGo = prefs.getString('onboardingSingleGo') ?? '';
@@ -427,61 +681,107 @@ class AppState extends ChangeNotifier {
           prefs.getInt('completedStudyBlocksTotal') ?? 0;
       totalStudySeconds = prefs.getInt('totalStudySeconds') ?? 0;
 
+      final acctJson = prefs.getString('userAccount');
+      if (acctJson != null) {
+        account = UserAccount.fromMap(
+          Map<String, dynamic>.from(jsonDecode(acctJson) as Map),
+        );
+      }
+
+      final blocked = prefs.getStringList('selectedBlockedPackages');
+      if (blocked != null) selectedBlockedPackages = blocked;
+
+      final settingsJson = prefs.getString('dashboardSettings');
+      if (settingsJson != null) {
+        final s = jsonDecode(settingsJson) as Map<String, dynamic>;
+        settings = DashboardSettings(
+          showStatsBanner: s['showStatsBanner'] as bool? ?? true,
+          showWeeklyOverview: s['showWeeklyOverview'] as bool? ?? true,
+          showExtraInfo: s['showExtraInfo'] as bool? ?? true,
+          showAdSpace: s['showAdSpace'] as bool? ?? true,
+          enableSystemOverlay: s['enableSystemOverlay'] as bool? ?? true,
+        );
+      }
+
       final focusJson = prefs.getString('dailyFocusSeconds');
       if (focusJson != null) {
-        final decoded = jsonDecode(focusJson) as Map<String, dynamic>;
+        final d = jsonDecode(focusJson) as Map<String, dynamic>;
         _dailyFocusSeconds
           ..clear()
-          ..addAll(decoded.map((k, v) => MapEntry(k, (v as num).toInt())));
+          ..addAll(d.map((k, v) => MapEntry(k, (v as num).toInt())));
       }
-
       final sessionsJson = prefs.getString('dailySessions');
       if (sessionsJson != null) {
-        final decoded = jsonDecode(sessionsJson) as Map<String, dynamic>;
+        final d = jsonDecode(sessionsJson) as Map<String, dynamic>;
         _dailySessions
           ..clear()
-          ..addAll(decoded.map((k, v) => MapEntry(k, (v as num).toInt())));
+          ..addAll(d.map((k, v) => MapEntry(k, (v as num).toInt())));
       }
-
+      final cleanJson = prefs.getString('dailyCleanFocus');
+      if (cleanJson != null) {
+        final d = jsonDecode(cleanJson) as Map<String, dynamic>;
+        _dailyCleanFocus
+          ..clear()
+          ..addAll(d.map((k, v) => MapEntry(k, v as bool)));
+      }
       final tasksJson = prefs.getString('studyTasks');
       if (tasksJson != null) {
-        final decoded = jsonDecode(tasksJson) as List<dynamic>;
+        final d = jsonDecode(tasksJson) as List<dynamic>;
         tasks
           ..clear()
-          ..addAll(decoded.map((item) {
-            final map = item as Map<String, dynamic>;
+          ..addAll(d.map((e) {
+            final m = e as Map<String, dynamic>;
             return StudyTask(
-              id: map['id'] as String,
-              title: map['title'] as String,
-              isCompleted: map['isCompleted'] as bool? ?? false,
+              id: m['id'] as String,
+              title: m['title'] as String,
+              isCompleted: m['isCompleted'] as bool? ?? false,
             );
           }));
       }
-
-      final lecturesJson = prefs.getString('savedLectures');
-      if (lecturesJson != null) {
-        final decoded = jsonDecode(lecturesJson) as List<dynamic>;
+      final lecJson = prefs.getString('savedLectures');
+      if (lecJson != null) {
+        final d = jsonDecode(lecJson) as List<dynamic>;
         lectures
           ..clear()
-          ..addAll(decoded.map((item) {
-            final map = item as Map<String, dynamic>;
+          ..addAll(d.map((e) {
+            final m = e as Map<String, dynamic>;
             return SavedLecture(
-              id: map['id'] as String,
-              link: map['link'] as String? ?? map['note'] as String? ?? '',
-              title: map['title'] as String? ?? 'Study Video',
-              subject: map['subject'] as String? ?? '',
+              id: m['id'] as String,
+              link: m['link'] as String? ?? '',
+              title: m['title'] as String? ?? 'Study Video',
+              subject: m['subject'] as String? ?? '',
             );
           }));
       }
 
-      _configureDefaultPomodoro(blockCount: 1);
+      final segsJson = prefs.getString('activeSegments');
+      if (segsJson != null) {
+        final d = jsonDecode(segsJson) as List<dynamic>;
+        activeSegments = d
+            .map((e) => PomodoroSegment.fromMap(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+      currentSegmentIndex = prefs.getInt('currentSegmentIndex') ?? 0;
+      segmentRemainingSeconds =
+          prefs.getInt('segmentRemainingSeconds') ?? currentSegment.totalSeconds;
+      isTimerRunning = prefs.getBool('isTimerRunning') ?? false;
+      activeSegmentStartEpochMs = prefs.getInt('activeSegmentStartEpochMs') ?? 0;
+      activeSegmentEndEpochMs = prefs.getInt('activeSegmentEndEpochMs') ?? 0;
+      final startMs = prefs.getInt('sessionStartEpochMs') ?? 0;
+      sessionStartTime =
+          startMs > 0 ? DateTime.fromMillisecondsSinceEpoch(startMs) : null;
+
+      if (activeSegments.isEmpty) _configureDefaultPomodoro(blockCount: 1);
+
+      if (isTimerRunning) {
+        await reconcileBackgroundTimer();
+      }
+      await refreshPermissionsAndScreenTime();
       notifyListeners();
     } catch (_) {
       _configureDefaultPomodoro(blockCount: 1);
     } finally {
-      if (!_initCompleter.isCompleted) {
-        _initCompleter.complete();
-      }
+      if (!_initCompleter.isCompleted) _initCompleter.complete();
     }
   }
 
@@ -490,60 +790,214 @@ class AppState extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('isDarkMode', isDarkMode);
       await prefs.setBool('hasCompletedOnboarding', hasCompletedOnboarding);
+      await prefs.setString('userAccount', jsonEncode(account.toMap()));
       await prefs.setString('onboardingHeardFrom', onboardingHeardFrom);
-      await prefs.setString('onboardingBirthYear', onboardingBirthYear);
+      await prefs.setString('onboardingBirthDob', onboardingBirthDob);
       await prefs.setStringList('onboardingExams', onboardingExams);
       await prefs.setString('onboardingFrequency', onboardingFrequency);
       await prefs.setString('onboardingSingleGo', onboardingSingleGo);
-      await prefs.setStringList(
-          'onboardingDistractions', onboardingDistractions);
+      await prefs.setStringList('onboardingDistractions', onboardingDistractions);
       await prefs.setString('onboardingPhoneUsage', onboardingPhoneUsage);
       await prefs.setString('onboardingBestStudyTime', onboardingBestStudyTime);
       await prefs.setInt('dailyGoalHours', dailyGoalHours);
       await prefs.setInt('studyPlanIndex', studyPlan.index);
-      await prefs.setInt(
-          'completedStudyBlocksTotal', completedStudyBlocksTotal);
+      await prefs.setInt('completedStudyBlocksTotal', completedStudyBlocksTotal);
       await prefs.setInt('totalStudySeconds', totalStudySeconds);
+      await prefs.setStringList('selectedBlockedPackages', selectedBlockedPackages);
+      await prefs.setString(
+        'dashboardSettings',
+        jsonEncode({
+          'showStatsBanner': settings.showStatsBanner,
+          'showWeeklyOverview': settings.showWeeklyOverview,
+          'showExtraInfo': settings.showExtraInfo,
+          'showAdSpace': settings.showAdSpace,
+          'enableSystemOverlay': settings.enableSystemOverlay,
+        }),
+      );
       await prefs.setString('dailyFocusSeconds', jsonEncode(_dailyFocusSeconds));
       await prefs.setString('dailySessions', jsonEncode(_dailySessions));
+      await prefs.setString('dailyCleanFocus', jsonEncode(_dailyCleanFocus));
       await prefs.setString(
         'studyTasks',
-        jsonEncode(
-          tasks
-              .map((t) => {
-                    'id': t.id,
-                    'title': t.title,
-                    'isCompleted': t.isCompleted,
-                  })
-              .toList(),
-        ),
+        jsonEncode(tasks
+            .map((t) => {'id': t.id, 'title': t.title, 'isCompleted': t.isCompleted})
+            .toList()),
       );
       await prefs.setString(
         'savedLectures',
-        jsonEncode(
-          lectures
-              .map((l) => {
-                    'id': l.id,
-                    'link': l.link,
-                    'title': l.title,
-                    'subject': l.subject,
-                  })
-              .toList(),
-        ),
+        jsonEncode(lectures
+            .map((l) => {'id': l.id, 'link': l.link, 'title': l.title, 'subject': l.subject})
+            .toList()),
       );
-    } catch (_) {
-      // Ignore storage errors silently
+      await prefs.setString(
+        'activeSegments',
+        jsonEncode(activeSegments.map((s) => s.toMap()).toList()),
+      );
+      await prefs.setInt('currentSegmentIndex', currentSegmentIndex);
+      await prefs.setInt('segmentRemainingSeconds', segmentRemainingSeconds);
+      await prefs.setBool('isTimerRunning', isTimerRunning);
+      await prefs.setInt('activeSegmentStartEpochMs', activeSegmentStartEpochMs);
+      await prefs.setInt('activeSegmentEndEpochMs', activeSegmentEndEpochMs);
+      await prefs.setInt(
+        'sessionStartEpochMs',
+        sessionStartTime?.millisecondsSinceEpoch ?? 0,
+      );
+    } catch (_) {}
+  }
+
+  void _syncNativeTimerAndOverlay() {
+    if (!isTimerRunning || activeSegmentEndEpochMs <= 0) {
+      NativeBridge.stopTimerService();
+      NativeBridge.hideOverlay();
+      return;
+    }
+    NativeBridge.startTimerService(
+      endEpochMs: activeSegmentEndEpochMs,
+      label: currentPhaseLabel,
+      isBreak: currentSegment.isBreak,
+    );
+    if (settings.enableSystemOverlay && hasOverlayPermission) {
+      NativeBridge.showOverlay(
+        endEpochMs: activeSegmentEndEpochMs,
+        isBreak: currentSegment.isBreak,
+      );
     }
   }
 
-  Future<void> resetAllProgress() async {
+  void _stopRunningInternals() {
     _ticker?.cancel();
     isTimerRunning = false;
     _lastTickTime = null;
+    NativeBridge.stopTimerService();
+    NativeBridge.hideOverlay();
+  }
+
+  void _startTickerLoop() {
+    _ticker?.cancel();
+    _lastTickTime = DateTime.now();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (!isTimerRunning) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final remMs = activeSegmentEndEpochMs - nowMs;
+      final newRemSec = math.max(0, (remMs / 1000).ceil());
+      final delta = math.max(0, segmentRemainingSeconds - newRemSec);
+
+      if (delta <= 0 && remMs > 0) return;
+
+      final today = _todayKey();
+      if (!currentSegment.isBreak && delta > 0) {
+        totalStudySeconds += delta;
+        _dailyFocusSeconds[today] = (_dailyFocusSeconds[today] ?? 0) + delta;
+      }
+      segmentRemainingSeconds = newRemSec;
+
+      if (remMs <= 0) {
+        if (!currentSegment.isBreak) {
+          _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
+          completedStudyBlocksTotal++;
+          final violated = await NativeBridge.wasBlockedAppOpened(
+            startMs: activeSegmentStartEpochMs,
+            endMs: nowMs,
+            blockedPackages: selectedBlockedPackages,
+          );
+          if (_dailyCleanFocus[today] == null) {
+            _dailyCleanFocus[today] = !violated;
+          } else if (violated) {
+            _dailyCleanFocus[today] = false;
+          }
+        }
+        if (currentSegmentIndex + 1 < activeSegments.length) {
+          currentSegmentIndex++;
+          segmentRemainingSeconds = currentSegment.totalSeconds;
+          activeSegmentStartEpochMs = nowMs;
+          activeSegmentEndEpochMs = nowMs + currentSegment.totalSeconds * 1000;
+          _syncNativeTimerAndOverlay();
+        } else {
+          _stopRunningInternals();
+          _configureDefaultPomodoro(blockCount: 1);
+          await _saveToDisk();
+          await refreshPermissionsAndScreenTime();
+          notifyListeners();
+          return;
+        }
+      }
+
+      _unsavedTicks += delta;
+      if (_unsavedTicks >= 5) {
+        _unsavedTicks = 0;
+        _saveToDisk();
+      }
+      notifyListeners();
+    });
+  }
+
+  Future<void> toggleTimerRunning() async {
+    if (isTimerRunning) {
+      _stopRunningInternals();
+      await _saveToDisk();
+      notifyListeners();
+      return;
+    }
+
+    await NativeBridge.requestNotificationPermission();
+
+    if (overlayMode == TimerOverlayMode.hidden ||
+        overlayMode == TimerOverlayMode.pill) {
+      overlayMode = TimerOverlayMode.card;
+    }
+    if (segmentRemainingSeconds <= 0) {
+      _configureDefaultPomodoro(blockCount: 1);
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    sessionStartTime ??= DateTime.now();
+    activeSegmentStartEpochMs = nowMs;
+    activeSegmentEndEpochMs = nowMs + (segmentRemainingSeconds * 1000);
+    isTimerRunning = true;
+
+    _syncNativeTimerAndOverlay();
+    _startTickerLoop();
+    await _saveToDisk();
+    notifyListeners();
+  }
+
+  void startQuickSprint(int minutes) {
+    _stopRunningInternals();
+    final mins = minutes < 5 ? 5 : minutes;
+    activeSegments = [PomodoroSegment(isBreak: false, minutes: mins)];
+    currentSegmentIndex = 0;
+    segmentRemainingSeconds = mins * 60;
+    sessionStartTime = DateTime.now();
+    overlayMode = TimerOverlayMode.card;
+    currentDestination = AppDestination.dashboard;
+    toggleTimerRunning();
+  }
+
+  void addTwoMinutes() {
+    segmentRemainingSeconds += 120;
+    if (isTimerRunning && activeSegmentEndEpochMs > 0) {
+      activeSegmentEndEpochMs += 120000;
+      _syncNativeTimerAndOverlay();
+    }
+    _saveToDisk();
+    notifyListeners();
+  }
+
+  void completeEmergencyStop() {
+    _stopRunningInternals();
+    _configureDefaultPomodoro(blockCount: 1);
+    overlayMode = TimerOverlayMode.pill;
+    _saveToDisk();
+    notifyListeners();
+  }
+
+  Future<void> resetAllProgress() async {
+    _stopRunningInternals();
     completedStudyBlocksTotal = 0;
     totalStudySeconds = 0;
     _dailyFocusSeconds.clear();
     _dailySessions.clear();
+    _dailyCleanFocus.clear();
     tasks.clear();
     lectures.clear();
     _configureDefaultPomodoro(blockCount: 1);
@@ -569,117 +1023,26 @@ class AppState extends ChangeNotifier {
 
   void toggleExtraInfo() {
     settings = settings.copyWith(showExtraInfo: !settings.showExtraInfo);
+    _saveToDisk();
     notifyListeners();
   }
 
   void updateSettings(DashboardSettings updated) {
     settings = updated;
+    if (!updated.enableSystemOverlay) {
+      NativeBridge.hideOverlay();
+    } else if (isTimerRunning && hasOverlayPermission) {
+      NativeBridge.showOverlay(
+        endEpochMs: activeSegmentEndEpochMs,
+        isBreak: currentSegment.isBreak,
+      );
+    }
+    _saveToDisk();
     notifyListeners();
   }
 
   void setOverlayMode(TimerOverlayMode mode) {
     overlayMode = mode;
-    notifyListeners();
-  }
-
-  void startQuickSprint(int minutes) {
-    _ticker?.cancel();
-    isTimerRunning = false;
-    _lastTickTime = null;
-    final mins = minutes < 5 ? 5 : minutes;
-    activeSegments = [PomodoroSegment(isBreak: false, minutes: mins)];
-    currentSegmentIndex = 0;
-    segmentRemainingSeconds = mins * 60;
-    sessionStartTime = DateTime.now();
-    overlayMode = TimerOverlayMode.card;
-    currentDestination = AppDestination.dashboard;
-    toggleTimerRunning();
-  }
-
-  void toggleTimerRunning() {
-    if (isTimerRunning) {
-      _ticker?.cancel();
-      isTimerRunning = false;
-      _lastTickTime = null;
-      _saveToDisk();
-      notifyListeners();
-      return;
-    }
-
-    // Clicking Play always opens the sleek half-screen popup
-    if (overlayMode == TimerOverlayMode.hidden ||
-        overlayMode == TimerOverlayMode.pill) {
-      overlayMode = TimerOverlayMode.card;
-    }
-
-    if (segmentRemainingSeconds <= 0) {
-      _configureDefaultPomodoro(blockCount: 1);
-    }
-
-    sessionStartTime ??= DateTime.now();
-    isTimerRunning = true;
-    _lastTickTime = DateTime.now();
-    _ticker?.cancel();
-
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      final now = DateTime.now();
-      final delta = _lastTickTime == null
-          ? 1
-          : now.difference(_lastTickTime!).inSeconds;
-      if (delta <= 0) return;
-      _lastTickTime = now;
-
-      int remainingDelta = delta;
-      final today = _todayKey();
-
-      while (remainingDelta > 0 && isTimerRunning) {
-        final seg = currentSegment;
-        final step = remainingDelta > segmentRemainingSeconds
-            ? segmentRemainingSeconds
-            : remainingDelta;
-
-        segmentRemainingSeconds -= step;
-        remainingDelta -= step;
-
-        if (!seg.isBreak) {
-          totalStudySeconds += step;
-          _dailyFocusSeconds[today] = (_dailyFocusSeconds[today] ?? 0) + step;
-        }
-
-        if (segmentRemainingSeconds <= 0) {
-          if (!seg.isBreak) {
-            _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
-            completedStudyBlocksTotal++;
-          }
-
-          if (currentSegmentIndex + 1 < activeSegments.length) {
-            currentSegmentIndex++;
-            segmentRemainingSeconds = currentSegment.totalSeconds;
-          } else {
-            // Finished entire Pomodoro sequence
-            _ticker?.cancel();
-            isTimerRunning = false;
-            _lastTickTime = null;
-            _configureDefaultPomodoro(blockCount: 1);
-            _saveToDisk();
-            break;
-          }
-        }
-      }
-
-      _unsavedTicks += delta;
-      if (_unsavedTicks >= 5) {
-        _unsavedTicks = 0;
-        _saveToDisk();
-      }
-      notifyListeners();
-    });
-
-    notifyListeners();
-  }
-
-  void addTwoMinutes() {
-    segmentRemainingSeconds += 120;
     notifyListeners();
   }
 
@@ -705,12 +1068,10 @@ class AppState extends ChangeNotifier {
 
   void addTask(String title) {
     if (title.trim().isEmpty) return;
-    tasks.add(
-      StudyTask(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        title: title.trim(),
-      ),
-    );
+    tasks.add(StudyTask(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      title: title.trim(),
+    ));
     _saveToDisk();
     notifyListeners();
   }
@@ -735,38 +1096,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addLecture({
-    required String link,
-    String title = '',
-    String subject = '',
-  }) {
+  void addLecture({required String link, String title = '', String subject = ''}) {
     final cleanLink = link.trim();
     if (cleanLink.isEmpty) return;
-    final derivedTitle = title.trim().isNotEmpty ? title.trim() : cleanLink;
-    lectures.add(
-      SavedLecture(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        link: cleanLink,
-        title: derivedTitle,
-        subject: subject.trim(),
-      ),
-    );
+    lectures.add(SavedLecture(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      link: cleanLink,
+      title: title.trim().isNotEmpty ? title.trim() : cleanLink,
+      subject: subject.trim(),
+    ));
     _saveToDisk();
     notifyListeners();
   }
 
   void deleteLecture(String id) {
     lectures.removeWhere((l) => l.id == id);
-    _saveToDisk();
-    notifyListeners();
-  }
-
-  void completeEmergencyStop() {
-    _ticker?.cancel();
-    isTimerRunning = false;
-    _lastTickTime = null;
-    _configureDefaultPomodoro(blockCount: 1);
-    overlayMode = TimerOverlayMode.pill;
     _saveToDisk();
     notifyListeners();
   }
@@ -787,7 +1131,7 @@ class AppStateScope extends InheritedNotifier<AppState> {
 
   static AppState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppStateScope>();
-    assert(scope != null, 'AppStateScope not found in widget tree');
+    assert(scope != null, 'AppStateScope not found');
     return scope!.notifier!;
   }
 }
