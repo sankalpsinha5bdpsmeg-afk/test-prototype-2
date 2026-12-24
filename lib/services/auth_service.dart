@@ -3,6 +3,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/models/study_models.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+typedef StringSet = Set<String>;
+typedef LeaderboardList = List<LeaderboardRow>;
+
 class SupabaseConfig {
   SupabaseConfig._();
 
@@ -70,7 +74,8 @@ class AuthService {
   }
 
   static SupabaseClient get client => Supabase.instance.client;
-  static Session? get currentSession => _ready ? client.auth.currentSession : null;
+  static Session? get currentSession =>
+      _ready ? client.auth.currentSession : null;
   static User? get currentUser => _ready ? client.auth.currentUser : null;
 
   static Stream<AuthState> get authStateChanges =>
@@ -172,14 +177,14 @@ class AuthService {
     await client.auth.signOut();
   }
 
-  static Future?> fetchProfile(String userId) async {
+  static Future<JsonMap?> fetchProfile(String userId) async {
     if (!_ready || userId.isEmpty) return null;
     final res = await client
         .from('profiles')
         .select('display_name, show_on_leaderboard')
         .eq('id', userId)
         .maybeSingle();
-    return res == null ? null : Map<String, dynamic>.from(res);
+    return res == null ? null : JsonMap.from(res);
   }
 
   static Future<void> updateProfile({
@@ -188,7 +193,7 @@ class AuthService {
     bool? showOnLeaderboard,
   }) async {
     if (!_ready || userId.isEmpty) return;
-    final payload = <String, dynamic>{};
+    final JsonMap payload = {};
     if (displayName != null) {
       final clean = displayName.trim();
       if (!isValidDisplayName(clean)) {
@@ -203,14 +208,14 @@ class AuthService {
     await client.from('profiles').update(payload).eq('id', userId);
   }
 
-  static Future?> fetchOnboarding(String userId) async {
+  static Future<JsonMap?> fetchOnboarding(String userId) async {
     if (!_ready || userId.isEmpty) return null;
     final res = await client
         .from('onboarding')
         .select()
         .eq('user_id', userId)
         .maybeSingle();
-    return res == null ? null : Map<String, dynamic>.from(res);
+    return res == null ? null : JsonMap.from(res);
   }
 
   /// Note: best_study_time intentionally omitted (question removed).
@@ -260,7 +265,7 @@ class AuthService {
   }
 
   /// Insert-only sync via upsert with ignoreDuplicates: true.
-  static Future<Set<String>> syncFocusSessions(
+  static Future<StringSet> syncFocusSessions(
       List<FocusSessionEntry> candidates) async {
     if (!_ready || candidates.isEmpty) return {};
     final nowUtc = DateTime.now().toUtc();
@@ -284,15 +289,14 @@ class AuthService {
     return valid.map((s) => s.id).toSet();
   }
 
-  static Future<List<LeaderboardRow>> fetchLeaderboard(
-      {int maxRows = 50}) async {
+  static Future<LeaderboardList> fetchLeaderboard({int maxRows = 50}) async {
     if (!_ready) return [];
     final res =
         await client.rpc('get_leaderboard', params: {'max_rows': maxRows});
     if (res is! List) return [];
     return res
         .whereType()
-        .map((m) => LeaderboardRow.fromMap(Map<String, dynamic>.from(m)))
+        .map((m) => LeaderboardRow.fromMap(JsonMap.from(m)))
         .toList();
   }
 
