@@ -1,15 +1,12 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:riodart/models/study_models.dart';
 
 class NativeBridge {
+  NativeBridge._();
+
   static const MethodChannel _ch = MethodChannel('com.riodart/native');
 
-  static bool get _isAndroid => !kIsWeb && Platform.isAndroid;
-
   static Future<bool> hasUsagePermission() async {
-    if (!_isAndroid) return false;
     try {
       return await _ch.invokeMethod<bool>('hasUsagePermission') ?? false;
     } catch (_) {
@@ -18,14 +15,12 @@ class NativeBridge {
   }
 
   static Future<void> openUsageSettings() async {
-    if (!_isAndroid) return;
     try {
-      await _ch.invokeMethod('openUsageSettings');
+      await _ch.invokeMethod<void>('openUsageSettings');
     } catch (_) {}
   }
 
   static Future<bool> hasOverlayPermission() async {
-    if (!_isAndroid) return false;
     try {
       return await _ch.invokeMethod<bool>('hasOverlayPermission') ?? false;
     } catch (_) {
@@ -34,42 +29,70 @@ class NativeBridge {
   }
 
   static Future<void> openOverlaySettings() async {
-    if (!_isAndroid) return;
     try {
-      await _ch.invokeMethod('openOverlaySettings');
+      await _ch.invokeMethod<void>('openOverlaySettings');
     } catch (_) {}
   }
 
   static Future<bool> requestNotificationPermission() async {
-    if (!_isAndroid) return false;
     try {
       return await _ch.invokeMethod<bool>('requestNotificationPermission') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> setLauncherIconTheme(String mode) async {
+    try {
+      await _ch.invokeMethod<void>('setLauncherIconTheme', {'mode': mode});
+    } catch (_) {}
+  }
+
+  static Future<bool> openExternalUrl(String url) async {
+    try {
+      return await _ch.invokeMethod<bool>('openExternalUrl', {'url': url}) ??
           false;
     } catch (_) {
       return false;
     }
   }
 
-  static Future<List<NativeDayUsage>> getDailyScreenTime(
-    List<String> distractingPackages,
-  ) async {
-    if (!_isAndroid) return const [];
+  static Future<List<InstalledAppEntry>> getInstalledApps() async {
     try {
-      final raw = await _ch.invokeMethod<List<dynamic>>(
+      final raw = await _ch.invokeListMethod<dynamic>('getInstalledApps');
+      if (raw == null) return [];
+      return raw
+          .whereType()
+          .map((m) => InstalledAppEntry(
+                packageName: m['packageName']?.toString() ?? '',
+                label: m['label']?.toString() ?? '',
+              ))
+          .where((e) => e.packageName.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<DailyUsageNative>> getDailyScreenTime(
+      List<String> distractingPackages) async {
+    try {
+      final raw = await _ch.invokeListMethod<dynamic>(
         'getDailyScreenTime',
         {'distracting': distractingPackages},
       );
-      if (raw == null) return const [];
-      return raw.map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        return NativeDayUsage(
-          dateKey: m['date'] as String? ?? '',
-          totalMs: (m['totalMs'] as num?)?.toInt() ?? 0,
-          distractingMs: (m['distractingMs'] as num?)?.toInt() ?? 0,
-        );
-      }).toList();
+      if (raw == null) return [];
+      return raw
+          .whereType()
+          .map((m) => DailyUsageNative(
+                dateKey: m['date']?.toString() ?? '',
+                totalMs: (m['totalMs'] as num?)?.toInt() ?? 0,
+                distractingMs: (m['distractingMs'] as num?)?.toInt() ?? 0,
+              ))
+          .toList();
     } catch (_) {
-      return const [];
+      return [];
     }
   }
 
@@ -78,7 +101,6 @@ class NativeBridge {
     required int endMs,
     required List<String> blockedPackages,
   }) async {
-    if (!_isAndroid || blockedPackages.isEmpty) return false;
     try {
       return await _ch.invokeMethod<bool>('checkBlockedAppsOpenedSince', {
             'startMs': startMs,
@@ -91,31 +113,13 @@ class NativeBridge {
     }
   }
 
-  static Future<List<InstalledAppEntry>> getInstalledApps() async {
-    if (!_isAndroid) return const [];
-    try {
-      final raw = await _ch.invokeMethod<List<dynamic>>('getInstalledApps');
-      if (raw == null) return const [];
-      return raw.map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        return InstalledAppEntry(
-          packageName: m['packageName'] as String? ?? '',
-          label: m['label'] as String? ?? '',
-        );
-      }).toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
   static Future<void> startTimerService({
     required int endEpochMs,
     required String label,
     required bool isBreak,
   }) async {
-    if (!_isAndroid) return;
     try {
-      await _ch.invokeMethod('startTimerService', {
+      await _ch.invokeMethod<void>('startTimerService', {
         'endEpochMs': endEpochMs,
         'label': label,
         'isBreak': isBreak,
@@ -124,32 +128,26 @@ class NativeBridge {
   }
 
   static Future<void> stopTimerService() async {
-    if (!_isAndroid) return;
     try {
-      await _ch.invokeMethod('stopTimerService');
+      await _ch.invokeMethod<void>('stopTimerService');
     } catch (_) {}
   }
 
-  static Future<bool> showOverlay({
+  static Future<void> showOverlay({
     required int endEpochMs,
     required bool isBreak,
   }) async {
-    if (!_isAndroid) return false;
     try {
-      return await _ch.invokeMethod<bool>('showOverlay', {
-            'endEpochMs': endEpochMs,
-            'isBreak': isBreak,
-          }) ??
-          false;
-    } catch (_) {
-      return false;
-    }
+      await _ch.invokeMethod<void>('showOverlay', {
+        'endEpochMs': endEpochMs,
+        'isBreak': isBreak,
+      });
+    } catch (_) {}
   }
 
   static Future<void> hideOverlay() async {
-    if (!_isAndroid) return;
     try {
-      await _ch.invokeMethod('hideOverlay');
+      await _ch.invokeMethod<void>('hideOverlay');
     } catch (_) {}
   }
 }
