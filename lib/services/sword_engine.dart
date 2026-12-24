@@ -1,126 +1,160 @@
 import 'package:flutter/material.dart';
-import 'package:riodart/models/study_models.dart';
+
+class SwordRank {
+  final int level;
+  final String name;
+  final String title;
+  final double requiredHours;
+  final String perkSummary;
+  final Color bladeTop;
+  final Color bladeBottom;
+  final Color accent;
+  final String assetPath;
+
+  const SwordRank({
+    required this.level,
+    required this.name,
+    required this.title,
+    required this.requiredHours,
+    required this.perkSummary,
+    required this.bladeTop,
+    required this.bladeBottom,
+    required this.accent,
+    required this.assetPath,
+  });
+}
+
+class SwordEvaluation {
+  final SwordRank currentRank;
+  final SwordRank? nextRank;
+  final double progressToNext;
+  final double totalFocusHours;
+  final int totalXp;
+
+  const SwordEvaluation({
+    required this.currentRank,
+    required this.nextRank,
+    required this.progressToNext,
+    required this.totalFocusHours,
+    required this.totalXp,
+  });
+}
 
 class SwordEngine {
+  SwordEngine._();
+
   static const List<SwordRank> ranks = [
     SwordRank(
       level: 1,
       name: 'Initiate',
-      material: 'Wood',
-      tagline: 'The beginning of the journey.',
-      requirement: 'Starting rank',
+      title: 'Iron Twig',
+      requiredHours: 0,
+      perkSummary: 'Your first swing against distraction.',
+      bladeTop: Color(0xFFB3BCC2),
+      bladeBottom: Color(0xFF6B7780),
+      accent: Color(0xFF9FB0BA),
       assetPath: 'assets/images/sword_01_initiate.png',
-      color: Color(0xFFB58656),
-      accentColor: Color(0xFFE0BA8C),
-      xpThreshold: 0,
     ),
     SwordRank(
       level: 2,
       name: 'Apprentice',
-      material: 'Bronze',
-      tagline: 'Learning to build a routine.',
-      requirement: '2 focus sessions on each of 2 separate days',
+      title: 'Bronze Blade',
+      requiredHours: 2,
+      perkSummary: '2+ hours logged with steady intent.',
+      bladeTop: Color(0xFFE6A874),
+      bladeBottom: Color(0xFF8C532A),
+      accent: Color(0xFFD9935B),
       assetPath: 'assets/images/sword_02_apprentice.png',
-      color: Color(0xFFB86B43),
-      accentColor: Color(0xFFE5A274),
-      xpThreshold: 100,
     ),
     SwordRank(
       level: 3,
-      name: 'Disciplined',
-      material: 'Steel',
-      tagline: 'Showing up consistently.',
-      requirement: 'Focus every day for 7 consecutive days',
-      assetPath: 'assets/images/sword_03_disciplined.png',
-      color: Color(0xFF9FB0BF),
-      accentColor: Color(0xFFDCE6F0),
-      xpThreshold: 300,
+      name: 'Vanguard',
+      title: 'Tempered Steel',
+      requiredHours: 8,
+      perkSummary: '8+ hours building daily rhythm.',
+      bladeTop: Color(0xFFE4ECF0),
+      bladeBottom: Color(0xFF7D909C),
+      accent: Color(0xFFBFD4E0),
+      assetPath: 'assets/images/sword_03_vanguard.png',
     ),
     SwordRank(
       level: 4,
-      name: 'Guardian',
-      material: 'Gold',
-      tagline: 'Taking control of distractions.',
-      requirement: '7 consecutive days with no blocked apps opened in focus',
-      assetPath: 'assets/images/sword_04_guardian.png',
-      color: Color(0xFFD6A83A),
-      accentColor: Color(0xFFF6D97C),
-      xpThreshold: 650,
+      name: 'Scholar',
+      title: 'Verdant Edge',
+      requiredHours: 20,
+      perkSummary: '20+ hours of deep study mastery.',
+      bladeTop: Color(0xFFC8F0DA),
+      bladeBottom: Color(0xFF28856D),
+      accent: Color(0xFF7AD9B2),
+      assetPath: 'assets/images/sword_04_scholar.png',
     ),
     SwordRank(
       level: 5,
-      name: 'Vanguard',
-      material: 'Emerald',
-      tagline: 'Developing deep-focus habits.',
-      requirement: '30 total focused hours',
-      assetPath: 'assets/images/sword_05_vanguard.png',
-      color: Color(0xFF39A97B),
-      accentColor: Color(0xFF8BE2BC),
-      xpThreshold: 1100,
+      name: 'Tactician',
+      title: 'Cobalt Sabre',
+      requiredHours: 45,
+      perkSummary: '45+ hours forged in disciplined blocks.',
+      bladeTop: Color(0xFF9ED4FF),
+      bladeBottom: Color(0xFF25649C),
+      accent: Color(0xFF5FB0F5),
+      assetPath: 'assets/images/sword_05_tactician.png',
     ),
     SwordRank(
       level: 6,
-      name: 'Elite',
-      material: 'Azure Crystal',
-      tagline: 'Consistency becomes natural.',
-      requirement: '60 total focused hours',
-      assetPath: 'assets/images/sword_06_elite.png',
-      color: Color(0xFF4298D6),
-      accentColor: Color(0xFF9BD4FA),
-      xpThreshold: 1800,
+      name: 'Warden',
+      title: 'Amber Greatsword',
+      requiredHours: 85,
+      perkSummary: '85+ hours defending your attention.',
+      bladeTop: Color(0xFFFFE18A),
+      bladeBottom: Color(0xFFC87D1D),
+      accent: Color(0xFFF5BA45),
+      assetPath: 'assets/images/sword_06_warden.png',
     ),
     SwordRank(
       level: 7,
-      name: 'Ascendant',
-      material: 'Amethyst',
-      tagline: 'Developing sustained concentration.',
-      requirement: '120 total focused hours',
-      assetPath: 'assets/images/sword_07_ascendant.png',
-      color: Color(0xFF8E63C9),
-      accentColor: Color(0xFFCBB0F5),
-      xpThreshold: 2800,
+      name: 'Guardian',
+      title: 'Crimson Claymore',
+      requiredHours: 140,
+      perkSummary: '140+ hours with clean focus discipline.',
+      bladeTop: Color(0xFFFF9B88),
+      bladeBottom: Color(0xFFB13322),
+      accent: Color(0xFFE45740),
+      assetPath: 'assets/images/sword_07_guardian.png',
     ),
     SwordRank(
       level: 8,
       name: 'Paragon',
-      material: 'Crimson',
-      tagline: 'Strong focus habits over time.',
-      requirement: 'Under 10h distracting-app use/week for 4 consecutive weeks',
+      title: 'Obsidian Katana',
+      requiredHours: 220,
+      perkSummary: '220+ hours dominating screen time.',
+      bladeTop: Color(0xFFC3B5FF),
+      bladeBottom: Color(0xFF3E2E7A),
+      accent: Color(0xFF9A84F5),
       assetPath: 'assets/images/sword_08_paragon.png',
-      color: Color(0xFFC7464B),
-      accentColor: Color(0xFFF28B8F),
-      xpThreshold: 4200,
     ),
     SwordRank(
       level: 9,
-      name: 'Transcendent',
-      material: 'Cosmic',
-      tagline: 'A highly developed study routine.',
-      requirement: '200 total focused hours',
-      assetPath: 'assets/images/sword_09_transcendent.png',
-      color: Color(0xFF5674B8),
-      accentColor: Color(0xFFD5E2FF),
-      xpThreshold: 6000,
+      name: 'Sovereign',
+      title: 'Solar Blade',
+      requiredHours: 340,
+      perkSummary: '340+ hours of elite consistency.',
+      bladeTop: Color(0xFFFFF2B8),
+      bladeBottom: Color(0xFFD6991C),
+      accent: Color(0xFFF7CE4D),
+      assetPath: 'assets/images/sword_09_sovereign.png',
     ),
     SwordRank(
       level: 10,
       name: 'Eternal',
-      material: 'Radiant Gold',
-      tagline: 'Mastery of one\'s own focus.',
-      requirement: '300 focused hours + 21/30 active days & 7-day streak',
+      title: 'Astral Excalibur',
+      requiredHours: 500,
+      perkSummary: '500+ hours — apex focus legend.',
+      bladeTop: Color(0xFFDCFFF4),
+      bladeBottom: Color(0xFF32B29C),
+      accent: Color(0xFFBFE8D1),
       assetPath: 'assets/images/sword_10_eternal.png',
-      color: Color(0xFFE0B85A),
-      accentColor: Color(0xFF9BD4F0),
-      xpThreshold: 9000,
     ),
   ];
-
-  // XP balancing rules
-  static const int xpPerSession = 10;
-  static const int xpDailyGoalMet = 25;
-  static const int xpThreeSessionsBonus = 15;
-  static const int xpSevenDayMilestone = 50;
-  static const int xpThirtyDayMilestone = 150;
 
   static int computeXp({
     required int totalCompletedSessions,
@@ -129,11 +163,11 @@ class SwordEngine {
     required int sevenDayMilestones,
     required int thirtyDayMilestones,
   }) {
-    return (totalCompletedSessions * xpPerSession) +
-        (dailyGoalsMetCount * xpDailyGoalMet) +
-        (threeSessionBonusDays * xpThreeSessionsBonus) +
-        (sevenDayMilestones * xpSevenDayMilestone) +
-        (thirtyDayMilestones * xpThirtyDayMilestone);
+    return (totalCompletedSessions * 50) +
+        (dailyGoalsMetCount * 100) +
+        (threeSessionBonusDays * 75) +
+        (sevenDayMilestones * 250) +
+        (thirtyDayMilestones * 1000);
   }
 
   static SwordEvaluation evaluate({
@@ -147,106 +181,29 @@ class SwordEngine {
     required int totalXp,
     required bool hasUsagePermission,
   }) {
-    final items = <RankProgressItem>[];
-    int highestSequential = 0;
-    bool sequenceOpen = true;
-
-    for (final rank in ranks) {
-      bool met = false;
-      double prog = 0.0;
-      String label = '';
-
-      switch (rank.level) {
-        case 1:
-          met = true;
-          prog = 1.0;
-          label = 'Unlocked';
-          break;
-        case 2:
-          met = daysWithTwoPlusSessions >= 2;
-          prog = (daysWithTwoPlusSessions / 2.0).clamp(0.0, 1.0);
-          label = '$daysWithTwoPlusSessions / 2 days (2+ sessions each)';
-          break;
-        case 3:
-          met = bestFocusStreak >= 7;
-          prog = (bestFocusStreak / 7.0).clamp(0.0, 1.0);
-          label = '$bestFocusStreak / 7 consecutive days';
-          break;
-        case 4:
-          met = bestCleanFocusStreak >= 7;
-          prog = (bestCleanFocusStreak / 7.0).clamp(0.0, 1.0);
-          label = hasUsagePermission
-              ? '$bestCleanFocusStreak / 7 clean focus days'
-              : 'Enable Usage Access • $bestCleanFocusStreak / 7 days';
-          break;
-        case 5:
-          met = totalFocusHours >= 30.0;
-          prog = (totalFocusHours / 30.0).clamp(0.0, 1.0);
-          label = '${totalFocusHours.toStringAsFixed(1)} / 30.0 hrs';
-          break;
-        case 6:
-          met = totalFocusHours >= 60.0;
-          prog = (totalFocusHours / 60.0).clamp(0.0, 1.0);
-          label = '${totalFocusHours.toStringAsFixed(1)} / 60.0 hrs';
-          break;
-        case 7:
-          met = totalFocusHours >= 120.0;
-          prog = (totalFocusHours / 120.0).clamp(0.0, 1.0);
-          label = '${totalFocusHours.toStringAsFixed(1)} / 120.0 hrs';
-          break;
-        case 8:
-          met = hasUsagePermission && consecutiveWeeksUnder10hDistracting >= 4;
-          prog = hasUsagePermission
-              ? (consecutiveWeeksUnder10hDistracting / 4.0).clamp(0.0, 1.0)
-              : 0.0;
-          label = hasUsagePermission
-              ? '$consecutiveWeeksUnder10hDistracting / 4 weeks <10h'
-              : 'Enable Usage Access to track';
-          break;
-        case 9:
-          met = totalFocusHours >= 200.0;
-          prog = (totalFocusHours / 200.0).clamp(0.0, 1.0);
-          label = '${totalFocusHours.toStringAsFixed(1)} / 200.0 hrs';
-          break;
-        case 10:
-          final hProg = (totalFocusHours / 300.0).clamp(0.0, 1.0);
-          final cProg = (activeDaysLast30 / 21.0).clamp(0.0, 1.0);
-          final sProg = (currentFocusStreak / 7.0).clamp(0.0, 1.0);
-          met = totalFocusHours >= 300.0 &&
-              activeDaysLast30 >= 21 &&
-              currentFocusStreak >= 7;
-          prog = (hProg * 0.6 + cProg * 0.25 + sProg * 0.15).clamp(0.0, 1.0);
-          label =
-              '${totalFocusHours.toStringAsFixed(1)}/300h • $activeDaysLast30/21d';
-          break;
+    int idx = 0;
+    for (int i = 0; i < ranks.length; i++) {
+      if (totalFocusHours >= ranks[i].requiredHours) {
+        idx = i;
+      } else {
+        break;
       }
-
-      if (sequenceOpen && met) {
-        highestSequential = rank.level - 1;
-      } else if (!met) {
-        sequenceOpen = false;
-      }
-
-      items.add(RankProgressItem(
-        rank: rank,
-        unlocked: rank.level - 1 <= highestSequential && met,
-        progress: prog,
-        progressText: label,
-      ));
     }
-
-    final current = ranks[highestSequential];
-    final nextIdx = highestSequential + 1;
-    final next = nextIdx < ranks.length ? ranks[nextIdx] : null;
-    final nextItem = next != null ? items[nextIdx] : null;
-
+    final current = ranks[idx];
+    final next = idx + 1 < ranks.length ? ranks[idx + 1] : null;
+    double progress = 1.0;
+    if (next != null) {
+      final span = (next.requiredHours - current.requiredHours);
+      progress = span <= 0
+          ? 1.0
+          : ((totalFocusHours - current.requiredHours) / span).clamp(0.0, 1.0);
+    }
     return SwordEvaluation(
       currentRank: current,
       nextRank: next,
-      nextProgress: nextItem?.progress ?? 1.0,
-      nextProgressLabel: nextItem?.progressText ?? 'Maximum rank achieved',
+      progressToNext: progress,
+      totalFocusHours: totalFocusHours,
       totalXp: totalXp,
-      items: items,
     );
   }
 }
