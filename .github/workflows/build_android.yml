@@ -1038,7 +1038,10 @@ jobs:
           PYEOF
 
       - name: Install dependencies
-        run: flutter pub get
+        run: |
+          flutter pub get
+          flutter pub upgrade google_mobile_ads
+          grep -A 3 "google_mobile_ads:" pubspec.lock || true
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -1065,7 +1068,24 @@ jobs:
                       f.write(s)
           PYEOF
           BUILD_CMD="flutter build apk --release --dart-define=SUPABASE_URL=https://ctalzxvimtwftvvjgjcr.supabase.co --dart-define=SUPABASE_KEY=sb_publishable_0ImdX6-cKl8BbrD4XcbcwQ_PzfUvBgU"
-          $BUILD_CMD || (echo "Retrying after 30s..." && sleep 30 && $BUILD_CMD)
+          set -o pipefail
+          if ! $BUILD_CMD 2>&1 | tee /tmp/build.log; then
+            if grep -qE "429|Too Many Requests|Connection reset|Could not resolve|timed out" /tmp/build.log; then
+              echo "Network/rate-limit error detected. Retrying after 30s..."
+              sleep 30
+              $BUILD_CMD
+            else
+              FAIL_FILE=$(grep -oE "Build file '[^']+'" /tmp/build.log | head -n 1 | cut -d"'" -f2 || true)
+              FAIL_LINE=$(grep -oE "Build file '[^']+' line: [0-9]+" /tmp/build.log | head -n 1 | grep -oE "[0-9]+$" || true)
+              if [ -n "$FAIL_FILE" ] && [ -n "$FAIL_LINE" ] && [ -f "$FAIL_FILE" ]; then
+                echo "=== Context around $FAIL_FILE:$FAIL_LINE ==="
+                START=$((FAIL_LINE > 10 ? FAIL_LINE - 10 : 1))
+                END=$((FAIL_LINE + 10))
+                nl -ba "$FAIL_FILE" | sed -n "${START},${END}p"
+              fi
+              exit 1
+            fi
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
