@@ -1,189 +1,196 @@
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/services/app_state.dart';
+import 'package:riodart/services/native_bridge.dart';
 
 class YoutubeHubScreen extends StatelessWidget {
   const YoutubeHubScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppStateScope.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final muted =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'YouTube Hub',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
-              ),
-            ),
-            FilledButton.tonalIcon(
-              onPressed: () => _showAddLectureDialog(context, state),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Link'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Paste YouTube study video links for a distraction-free queue.',
-          style: TextStyle(fontSize: 13, color: muted),
-        ),
-        const SizedBox(height: 16),
-        if (state.lectures.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: border),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.link_rounded, size: 38, color: muted),
-                const SizedBox(height: 10),
-                const Text(
-                  'No study links saved yet',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Tap Add Link and paste any YouTube lecture URL.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, color: muted),
-                ),
-              ],
-            ),
-          )
-        else
-          ...state.lectures.map((item) => Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: border),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: AppColors.coral.withAlpha(26),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.play_circle_fill_rounded,
-                          color: AppColors.coral, size: 26),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 13.5),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.subject.isEmpty
-                                ? item.link
-                                : '${item.subject} · ${item.link}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11.5, color: muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Remove',
-                      onPressed: () => state.deleteLecture(item.id),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 19),
-                    ),
-                  ],
-                ),
-              )),
-      ],
-    );
-  }
 
   void _showAddLectureDialog(BuildContext context, AppState state) {
     final linkCtrl = TextEditingController();
     final titleCtrl = TextEditingController();
     final subjectCtrl = TextEditingController();
-    String? linkError;
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Add Study Video'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Study Video'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: linkCtrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'YouTube Link *',
+                hintText: 'https://youtu.be/...',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Title (optional)',
+                hintText: 'Electrostatics Lecture 2',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: subjectCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Subject (optional)',
+                hintText: 'Physics',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (linkCtrl.text.trim().isEmpty) return;
+              state.addLecture(
+                link: linkCtrl.text,
+                title: titleCtrl.text,
+                subject: subjectCtrl.text,
+              );
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 140),
+        children: [
+          Row(
             children: [
-              TextField(
-                controller: linkCtrl,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: 'YouTube Link *',
-                  hintText: 'https://youtube.com/watch?v=...',
-                  errorText: linkError,
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Study Hub',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    Text(
+                      'Direct study links without the Shorts feed trap.',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Title (optional)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: subjectCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Subject (optional)',
+              FilledButton.icon(
+                onPressed: () => _showAddLectureDialog(context, state),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final raw = linkCtrl.text.trim();
-                if (raw.isEmpty ||
-                    (!raw.contains('youtu') && !raw.startsWith('http'))) {
-                  setD(() => linkError = 'Paste a valid YouTube link');
-                  return;
-                }
-                state.addLecture(
-                  link: raw,
-                  title: titleCtrl.text,
-                  subject: subjectCtrl.text,
+          const SizedBox(height: 16),
+          const Text(
+            'Ambient Soundscapes',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: AppConstants.focusMusicTracks.map((track) {
+                final sel = state.selectedFocusMusic == track;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(track),
+                    selected: sel,
+                    onSelected: (_) => state.selectFocusMusic(track),
+                  ),
                 );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
+              }).toList(),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Saved Lectures',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          if (state.lectures.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    Icon(Icons.play_lesson_outlined, size: 40, color: accent),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'No lectures saved yet',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Paste any YouTube study link here so you can jump straight to class without browsing recommendations.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ...state.lectures.map(
+              (lec) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: accent.withAlpha(32),
+                    child: Icon(Icons.play_arrow_rounded, color: accent),
+                  ),
+                  title: Text(
+                    lec.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    lec.subject.isNotEmpty ? lec.subject : lec.link,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                    onPressed: () => state.deleteLecture(lec.id),
+                  ),
+                  onTap: () => NativeBridge.openExternalUrl(lec.link),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
