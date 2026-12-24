@@ -1,96 +1,309 @@
-import 'dart:convert';
 import 'dart:math';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/models/study_models.dart';
 
-/// Replace the local registry with Firebase Auth / Supabase before Play release.
-/// Live Google Sign-In also requires registering your signing SHA-1 in Google Cloud Console.
+class SupabaseConfig {
+  SupabaseConfig._();
+
+  static const String url = String.fromEnvironment('SUPABASE_URL');
+  static const String publishableKey = String.fromEnvironment('SUPABASE_KEY');
+  static const String redirectUrl = 'com.riodart.riodart://login-callback';
+
+  static bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
+}
+
+class SecureLocalStorage extends LocalStorage {
+  static const String _sessionKey = 'riodart_supabase_session';
+  final FlutterSecureStorage _storage;
+
+  SecureLocalStorage({FlutterSecureStorage? storage})
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+            );
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<String?> accessToken() => _storage.read(key: _sessionKey);
+
+  @override
+  Future<bool> hasAccessToken() => _storage.containsKey(key: _sessionKey);
+
+  @override
+  Future<void> persistSession(String persistSessionString) =>
+      _storage.write(key: _sessionKey, value: persistSessionString);
+
+  @override
+  Future<void> removePersistedSession() => _storage.delete(key: _sessionKey);
+}
+
+class RemoteStats {
+  final int totalFocusSeconds;
+  final int completedBlocks;
+
+  const RemoteStats({
+    required this.totalFocusSeconds,
+    required this.completedBlocks,
+  });
+}
+
 class AuthService {
-  static const _accountsKey = 'rd_local_accounts_v1';
-  static const _googleAccountsKey = 'rd_google_accounts_v1';
+  AuthService._();
 
-  static bool isValidEmail(String raw) {
-    final v = raw.trim();
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v);
+  static bool _ready = false;
+  static bool get isInitialized => _ready;
+
+  static Future<void> initialize() async {
+    if (_ready || !SupabaseConfig.isConfigured) return;
+    await Supabase.initialize(
+      url: SupabaseConfig.url,
+      anonKey: SupabaseConfig.publishableKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SecureLocalStorage(),
+        authFlowType: AuthFlowType.pkce,
+      ),
+    );
+    _ready = true;
   }
 
-  static String generateSixDigitCode() {
+  static SupabaseClient get client => Supabase.instance.client;
+  static Session? get currentSession => _ready ? client.auth.currentSession : null;
+  static User? get currentUser => _ready ? client.auth.currentUser : null;
+
+  static Stream<AuthState> get authStateChanges =>
+      _ready ? client.auth.onAuthStateChange : const Stream<AuthState>.empty();
+
+  static bool isValidEmail(String email) {
+    final trimmed = email.trim();
+    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmed);
+  }
+
+  static bool isValidPassword(String password) => password.length >= 8;
+
+  static bool isValidDisplayName(String name) {
+    final len = name.trim().length;
+    return len >= 2 && len <= 24;
+  }
+
+  static String generateUuidV4() {
     final rng = Random.secure();
-    final n = 100000 + rng.nextInt(900000);
-    return n.toString();
+    final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    String hex(int start, int end) => bytes
+        .sublist(start, end)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
   }
 
-  // Lightweight local verifier digest (do not rely on this for cloud storage).
-  static String _localDigest(String email, String password) {
-    final input = '${email.trim().toLowerCase()}::$password::riodart_v2';
-    int h = 0x811c9dc5;
-    for (final b in utf8.encode(input)) {
-      h ^= b;
-      h = (h * 0x01000193) & 0xFFFFFFFF;
-    }
-    return h.toRadixString(16).padLeft(8, '0');
-  }
-
-  static Future<void> registerLocalAccount({
-    required UserAccount account,
-    String? password,
+  static Future<AuthResponse> signUpWithEmail({
+    required String email,
+    required String password,
+    String? displayName,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_accountsKey);
-    final Map<String, dynamic> map =
-        raw != null ? Map<String, dynamic>.from(jsonDecode(raw) as Map) : {};
-    final key = account.email.trim().toLowerCase();
-    map[key] = {
-      'account': account.toMap(),
-      if (password != null && password.isNotEmpty)
-        'pwHash': _localDigest(key, password),
-    };
-    await prefs.setString(_accountsKey, jsonEncode(map));
-
-    if (account.authMethod == 'google') {
-      final list = prefs.getStringList(_googleAccountsKey) ?? [];
-      if (!list.contains(key)) {
-        list.add(key);
-        await prefs.setStringList(_googleAccountsKey, list);
-      }
-    }
-  }
-
-  static Future<List<String>> getSavedGoogleAccounts() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_googleAccountsKey) ?? [];
-  }
-
-  static Future<UserAccount?> getAccountByEmail(String email) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_accountsKey);
-    if (raw == null) return null;
-    final map = jsonDecode(raw) as Map<String, dynamic>;
-    final key = email.trim().toLowerCase();
-    final entry = map[key];
-    if (entry is! Map) return null;
-    return UserAccount.fromMap(
-      Map<String, dynamic>.from(entry['account'] as Map),
+    return client.auth.signUp(
+      email: email.trim(),
+      password: password,
+      data: displayName != null && isValidDisplayName(displayName)
+          ? {'display_name': displayName.trim()}
+          : null,
     );
   }
 
-  static Future<UserAccount?> signInWithEmail({
+  static Future<AuthResponse> verifyEmailCode({
+    required String email,
+    required String code,
+    required OtpType type,
+  }) async {
+    return client.auth.verifyOTP(
+      email: email.trim(),
+      token: code.trim(),
+      type: type,
+    );
+  }
+
+  static Future<void> resendSignupCode(String email) async {
+    await client.auth.resend(
+      type: OtpType.signup,
+      email: email.trim(),
+    );
+  }
+
+  static Future<AuthResponse> signInWithEmail({
     required String email,
     required String password,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_accountsKey);
-    if (raw == null) return null;
-    final map = jsonDecode(raw) as Map<String, dynamic>;
-    final key = email.trim().toLowerCase();
-    final entry = map[key];
-    if (entry is! Map) return null;
-    final storedHash = entry['pwHash'] as String?;
-    if (storedHash == null || storedHash != _localDigest(key, password)) {
-      return null;
-    }
-    return UserAccount.fromMap(
-      Map<String, dynamic>.from(entry['account'] as Map),
+    return client.auth.signInWithPassword(
+      email: email.trim(),
+      password: password,
     );
+  }
+
+  static Future<void> sendPasswordResetCode(String email) async {
+    await client.auth.resetPasswordForEmail(email.trim());
+  }
+
+  static Future<void> verifyRecoveryAndSetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await client.auth.verifyOTP(
+      email: email.trim(),
+      token: code.trim(),
+      type: OtpType.recovery,
+    );
+    await client.auth.updateUser(UserAttributes(password: newPassword));
+  }
+
+  static Future<bool> signInWithGoogle() async {
+    return client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: SupabaseConfig.redirectUrl,
+    );
+  }
+
+  static Future<void> signOut() async {
+    if (!_ready) return;
+    await client.auth.signOut();
+  }
+
+  static Future?> fetchProfile(String userId) async {
+    if (!_ready || userId.isEmpty) return null;
+    final res = await client
+        .from('profiles')
+        .select('display_name, show_on_leaderboard')
+        .eq('id', userId)
+        .maybeSingle();
+    return res == null ? null : Map<String, dynamic>.from(res);
+  }
+
+  static Future<void> updateProfile({
+    required String userId,
+    String? displayName,
+    bool? showOnLeaderboard,
+  }) async {
+    if (!_ready || userId.isEmpty) return;
+    final payload = <String, dynamic>{};
+    if (displayName != null) {
+      final clean = displayName.trim();
+      if (!isValidDisplayName(clean)) {
+        throw const FormatException('Display name must be 2 to 24 characters.');
+      }
+      payload['display_name'] = clean;
+    }
+    if (showOnLeaderboard != null) {
+      payload['show_on_leaderboard'] = showOnLeaderboard;
+    }
+    if (payload.isEmpty) return;
+    await client.from('profiles').update(payload).eq('id', userId);
+  }
+
+  static Future?> fetchOnboarding(String userId) async {
+    if (!_ready || userId.isEmpty) return null;
+    final res = await client
+        .from('onboarding')
+        .select()
+        .eq('user_id', userId)
+        .maybeSingle();
+    return res == null ? null : Map<String, dynamic>.from(res);
+  }
+
+  /// Note: best_study_time intentionally omitted (question removed).
+  static Future<void> upsertOnboarding({
+    required String userId,
+    required String heardFrom,
+    required int birthYear,
+    required List<String> exams,
+    required String studyFrequency,
+    required String singleGoDuration,
+    required List<String> distractions,
+    required String phoneUsage,
+    required int dailyGoalHours,
+    required int studyPlan,
+  }) async {
+    if (!_ready || userId.isEmpty) return;
+    await client.from('onboarding').upsert(
+      {
+        'user_id': userId,
+        'heard_from': heardFrom,
+        'birth_year': birthYear > 0 ? birthYear : 2008,
+        'exams': exams,
+        'study_frequency': studyFrequency,
+        'single_go_duration': singleGoDuration,
+        'distractions': distractions,
+        'phone_usage': phoneUsage,
+        'daily_goal_hours': dailyGoalHours.clamp(1, 24),
+        'study_plan': studyPlan.clamp(0, 2),
+      },
+      onConflict: 'user_id',
+    );
+  }
+
+  /// Read-only user_stats table.
+  static Future<RemoteStats?> fetchUserStats(String userId) async {
+    if (!_ready || userId.isEmpty) return null;
+    final res = await client
+        .from('user_stats')
+        .select('total_focus_seconds, completed_blocks')
+        .eq('user_id', userId)
+        .maybeSingle();
+    if (res == null) return null;
+    return RemoteStats(
+      totalFocusSeconds: (res['total_focus_seconds'] as num?)?.toInt() ?? 0,
+      completedBlocks: (res['completed_blocks'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Insert-only sync via upsert with ignoreDuplicates: true.
+  static Future<Set<String>> syncFocusSessions(
+      List<FocusSessionEntry> candidates) async {
+    if (!_ready || candidates.isEmpty) return {};
+    final nowUtc = DateTime.now().toUtc();
+    final cutoff = nowUtc.subtract(const Duration(days: 7));
+
+    final valid = candidates.where((s) {
+      if (s.id.isEmpty || s.userId.isEmpty) return false;
+      if (s.durationSeconds < 1 || s.durationSeconds > 14400) return false;
+      if (s.startedAtUtc.isBefore(cutoff)) return false;
+      if (s.endedAtUtc.isAfter(nowUtc)) return false;
+      return true;
+    }).toList();
+
+    if (valid.isEmpty) return {};
+
+    await client.from('focus_sessions').upsert(
+          valid.map((s) => s.toSupabaseMap()).toList(),
+          onConflict: 'id',
+          ignoreDuplicates: true,
+        );
+    return valid.map((s) => s.id).toSet();
+  }
+
+  static Future<List<LeaderboardRow>> fetchLeaderboard(
+      {int maxRows = 50}) async {
+    if (!_ready) return [];
+    final res =
+        await client.rpc('get_leaderboard', params: {'max_rows': maxRows});
+    if (res is! List) return [];
+    return res
+        .whereType()
+        .map((m) => LeaderboardRow.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  static String friendlyError(Object e) {
+    if (e is FormatException) return e.message;
+    if (e is AuthException) return e.message;
+    if (e is PostgrestException) return e.message;
+    final msg = e.toString().replaceFirst('Exception: ', '');
+    if (msg.contains('SocketException') || msg.contains('Failed host lookup')) {
+      return 'No internet connection. Check your network and try again.';
+    }
+    return msg;
   }
 }
