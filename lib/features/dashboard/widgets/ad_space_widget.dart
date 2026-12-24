@@ -55,7 +55,7 @@ class _AdSpaceWidgetState extends State<AdSpaceWidget> {
               });
             }
           },
-          onAdFailedToLoad: (ad, error) {
+          onAdFailedToLoad: (ad, _) {
             ad.dispose();
             if (mounted) {
               setState(() => _loadFailed = true);
@@ -85,63 +85,18 @@ class _AdSpaceWidgetState extends State<AdSpaceWidget> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      margin: const EdgeInsets.only(top: 2, bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF11222D) : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: (isDark ? Colors.white : Colors.black).withAlpha(14),
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.only(top: 2, bottom: 8),
+        width: _bannerAd!.size.width.toDouble(),
+        height: _bannerAd!.size.height.toDouble(),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            width: 0.8,
+          ),
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: (isDark ? Colors.white : Colors.black).withAlpha(16),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'AD',
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.lightTextSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Sponsored',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: isDark
-                      ? AppColors.darkTextSecondary
-                      : AppColors.lightTextSecondary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: _bannerAd!.size.width.toDouble(),
-                height: _bannerAd!.size.height.toDouble(),
-                child: AdWidget(ad: _bannerAd!),
-              ),
-            ),
-          ),
-        ],
+        child: AdWidget(ad: _bannerAd!),
       ),
     );
   }
