@@ -2,8 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/core/widgets/riodart_logo.dart';
+import 'package:riodart/features/auth/screens/auth_flow_screen.dart';
 import 'package:riodart/features/dashboard/screens/dashboard_screen.dart';
 import 'package:riodart/services/app_state.dart';
+
+class _DobInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 6 ? digits.substring(0, 6) : digits;
+    final buf = StringBuffer();
+    for (int i = 0; i < clipped.length; i++) {
+      if (i == 2 || i == 4) buf.write('/');
+      buf.write(clipped[i]);
+    }
+    final formatted = buf.toString();
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -17,7 +39,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _step = 0;
 
   String? _heardFrom;
-  final TextEditingController _birthYearCtrl = TextEditingController();
+  final TextEditingController _dobCtrl = TextEditingController();
   final Set<String> _selectedExams = {};
   String? _studyFrequency;
   String? _singleGoDuration;
@@ -29,7 +51,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   void dispose() {
-    _birthYearCtrl.dispose();
+    _dobCtrl.dispose();
     super.dispose();
   }
 
@@ -39,33 +61,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return StudyPlanType.focusBuilder;
       case '25 to 40 minutes':
         return StudyPlanType.focusDeveloper;
-      case 'More than 40 minutes':
       default:
         return StudyPlanType.focusAchiever;
     }
   }
 
   StudyPlanType get _effectivePlan => _selectedPlan ?? _suggestedPlan;
-
   int get _effectiveDailyHours => _dailyStudyHours ?? 2;
 
-  int _sessionsForPlan(StudyPlanType plan) {
-    final dailyMins = _effectiveDailyHours * 60;
-    final studyMins = plan.baseStudyMinutes;
-    return (dailyMins / studyMins).ceil();
+  int _sessionsForPlan(StudyPlanType plan) =>
+      ((_effectiveDailyHours * 60) / plan.baseStudyMinutes).ceil();
+
+  bool _isValidDob(String raw) {
+    final m = RegExp(r'^(\d{2})/(\d{2})/(\d{2})$').firstMatch(raw.trim());
+    if (m == null) return false;
+    final day = int.parse(m.group(1)!);
+    final month = int.parse(m.group(2)!);
+    final yy = int.parse(m.group(3)!);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+    final fullYear = yy <= 26 ? 2000 + yy : 1900 + yy;
+    final check = DateTime(fullYear, month, day);
+    return check.year == fullYear && check.month == month && check.day == day;
   }
 
   bool get _canContinue {
     switch (_step) {
       case 0:
       case 1:
+      case 11:
       case 12:
         return true;
       case 2:
         return _heardFrom != null;
       case 3:
-        final yr = int.tryParse(_birthYearCtrl.text.trim());
-        return yr != null && yr >= 1950 && yr <= 2022;
+        return _isValidDob(_dobCtrl.text);
       case 4:
         return _selectedExams.isNotEmpty;
       case 5:
@@ -80,127 +109,95 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return _bestStudyTime != null;
       case 10:
         return _dailyStudyHours != null;
-      case 11:
-        return true;
       default:
         return false;
     }
   }
 
-  void _showNotReady() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF1E3544),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          content: const Text(
-            'Feature Not Ready Yet',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
-  }
-
-  Future<void> _nextStep() async {
-    if (!_canContinue) return;
-
-    if (_step == 10 && _selectedPlan == null) {
-      _selectedPlan = _suggestedPlan;
-    }
-
-    if (_step < _totalSteps - 1) {
-      setState(() => _step++);
-      return;
-    }
-
-    // Final step: save onboarding answers and enter Dashboard permanently
+  Future<void> _openAuth(AuthEntryMode mode) async {
     final state = AppStateScope.of(context);
-    await state.completeOnboarding(
-      heardFrom: _heardFrom ?? '',
-      birthYear: _birthYearCtrl.text.trim(),
-      exams: _selectedExams.toList(),
-      studyFrequency: _studyFrequency ?? '',
-      singleGoDuration: _singleGoDuration ?? '',
-      distractions: _selectedDistractions.toList(),
-      phoneUsage: _phoneUsage ?? '',
-      bestStudyTime: _bestStudyTime ?? '',
-      dailyStudyHours: _effectiveDailyHours,
-      plan: _effectivePlan,
-    );
-
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 350),
-        pageBuilder: (_, __, ___) => const DashboardShellScreen(),
-        transitionsBuilder: (_, anim, __, child) =>
-            FadeTransition(opacity: anim, child: child),
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AuthFlowScreen(
+          initialMode: mode,
+          dob: _isValidDob(_dobCtrl.text) ? _dobCtrl.text.trim() : '',
+          heardFrom: _heardFrom ?? '',
+          exams: _selectedExams.toList(),
+          studyFrequency: _studyFrequency ?? '',
+          singleGoDuration: _singleGoDuration ?? '',
+          distractions: _selectedDistractions.toList(),
+          phoneUsage: _phoneUsage ?? '',
+          bestStudyTime: _bestStudyTime ?? '',
+          dailyStudyHours: _effectiveDailyHours,
+          plan: _effectivePlan,
+        ),
       ),
     );
+
+    if (result == true && mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 300),
+          pageBuilder: (_, __, ___) => const DashboardShellScreen(),
+          transitionsBuilder: (_, a, __, c) =>
+              FadeTransition(opacity: a, child: c),
+        ),
+        (_) => false,
+      );
+    } else if (state.hasCompletedOnboarding && mounted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DashboardShellScreen()),
+      );
+    }
   }
 
-  void _prevStep() {
-    if (_step > 0) {
-      setState(() => _step--);
+  void _nextStep() {
+    if (!_canContinue) return;
+    if (_step == 10 && _selectedPlan == null) _selectedPlan = _suggestedPlan;
+    if (_step < _totalSteps - 1) {
+      setState(() => _step++);
+    } else {
+      _openAuth(AuthEntryMode.createAccount);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const bgColor = Color(0xFF0E1F28);
-    const mintBtn = Color(0xFFC2EBD2);
-    const disabledBtn = Color(0xFF233642);
-
-    final String ctaText = _step == 0
+    final ctaText = _step == 0
         ? 'Get started'
         : (_step == _totalSteps - 1 ? 'Create account' : 'Continue');
-
-    final double progress =
-        _step == 0 ? 0.0 : (_step / (_totalSteps - 1)).clamp(0.0, 1.0);
+    final progress = _step == 0 ? 0.0 : (_step / (_totalSteps - 1)).clamp(0.0, 1.0);
 
     return PopScope(
       canPop: _step == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _step > 0) {
-          _prevStep();
-        }
+        if (!didPop && _step > 0) setState(() => _step--);
       },
       child: Scaffold(
-        backgroundColor: bgColor,
+        backgroundColor: AppColors.darkBg,
         body: SafeArea(
           child: Column(
             children: [
-              // Top Bar: Back button (steps 1..12) + Persistent "Log in" on EVERY page
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 12, 0),
                 child: Row(
                   children: [
                     if (_step > 0)
                       IconButton(
-                        onPressed: _prevStep,
-                        icon: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
+                        onPressed: () => setState(() => _step--),
+                        icon: const Icon(Icons.arrow_back_rounded,
+                            color: AppColors.darkTextPrimary, size: 22),
                       )
                     else
                       const SizedBox(width: 48, height: 48),
                     const Spacer(),
                     TextButton(
-                      onPressed: _showNotReady,
+                      onPressed: () => _openAuth(AuthEntryMode.login),
                       child: const Text(
                         'Log in',
                         style: TextStyle(
-                          color: Color(0xFFD6E4EC),
-                          fontSize: 14,
+                          color: AppColors.darkMint,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -208,8 +205,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ],
                 ),
               ),
-
-              // Centered responsive body (clean on both phones & Android tablets)
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
@@ -223,18 +218,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(99),
                               child: Container(
-                                height: 6,
+                                height: 4,
                                 width: double.infinity,
-                                color: const Color(0xFF2A3E4A),
+                                color: AppColors.darkCard,
                                 child: FractionallySizedBox(
                                   alignment: Alignment.centerLeft,
                                   widthFactor: progress,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: mintBtn,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
+                                  child: Container(color: AppColors.darkMint),
                                 ),
                               ),
                             ),
@@ -242,13 +232,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           ],
                           Expanded(
                             child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 220),
-                              switchInCurve: Curves.easeOutCubic,
+                              duration: const Duration(milliseconds: 210),
                               child: KeyedSubtree(
                                 key: ValueKey(_step),
                                 child: SingleChildScrollView(
                                   padding: const EdgeInsets.only(bottom: 16),
-                                  child: _buildStepContent(),
+                                  child: _buildStep(),
                                 ),
                               ),
                             ),
@@ -257,24 +246,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             padding: const EdgeInsets.only(top: 10, bottom: 20),
                             child: SizedBox(
                               width: double.infinity,
-                              height: 54,
+                              height: 52,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor:
-                                      _canContinue ? mintBtn : disabledBtn,
+                                  backgroundColor: _canContinue
+                                      ? AppColors.darkMint
+                                      : AppColors.darkCard,
                                   foregroundColor: _canContinue
-                                      ? const Color(0xFF0E1F28)
-                                      : const Color(0xFF758B98),
+                                      ? AppColors.darkBg
+                                      : AppColors.darkTextSecondary,
                                   elevation: 0,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
                                 onPressed: _canContinue ? _nextStep : null,
                                 child: Text(
                                   ctaText,
                                   style: const TextStyle(
-                                    fontSize: 15.5,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -294,22 +284,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Widget _buildStepContent() {
+  Widget _buildStep() {
     switch (_step) {
       case 0:
-        return Column(
+        return const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
+          children: [
             SizedBox(height: 76),
-            RiodartLogo(size: 86, forceDark: true),
+            RiodartLogo(size: 76, forceDark: true, showRoundedBox: true),
             SizedBox(height: 28),
             Text(
               'Welcome to RioDart',
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.5,
+                color: AppColors.darkTextPrimary,
+                letterSpacing: -0.6,
               ),
             ),
             SizedBox(height: 10),
@@ -317,49 +307,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               'Put your phone away without a fight, and study with a plan.',
               style: TextStyle(
                 fontSize: 15,
-                height: 1.45,
-                color: Color(0xFF8EA8B5),
+                height: 1.48,
+                color: AppColors.darkTextSecondary,
               ),
             ),
           ],
         );
 
       case 1:
-        return Column(
+        return const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            Text(
-              'How RioDart helps',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.4,
-              ),
-            ),
-            SizedBox(height: 26),
-            _FeatureHighlightRow(
-              icon: Icons.timer_outlined,
-              title: 'Focus timer',
-              subtitle: 'Study and break sessions that grow',
-            ),
+          children: [
+            Text('How RioDart helps',
+                style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.darkTextPrimary,
+                    letterSpacing: -0.5)),
+            SizedBox(height: 28),
+            _HelpRow(Icons.timer_outlined, 'Focus timer',
+                'Adaptive Pomodoro blocks that grow with consistency'),
             SizedBox(height: 22),
-            _FeatureHighlightRow(
-              icon: Icons.block_rounded,
-              title: 'App blocking',
-              subtitle: 'Distracting apps stay shut while you study',
-            ),
+            _HelpRow(Icons.block_rounded, 'Distraction guard',
+                'Tracks blocked apps and rewards clean study streaks'),
             SizedBox(height: 22),
-            _FeatureHighlightRow(
-              icon: Icons.auto_graph_rounded,
-              title: 'Progress',
-              subtitle: 'See your study time go up week by week',
-            ),
+            _HelpRow(Icons.show_chart_rounded, 'Real screen balance',
+                'Compares focus hours against non-focus screen time'),
           ],
         );
 
       case 2:
-        return _buildSingleChoiceStep(
+        return _singleChoice(
           title: 'How did you hear about RioDart?',
           options: const [
             'Friends or classmates',
@@ -369,69 +347,53 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'Teacher or parent',
             'Somewhere else',
           ],
-          selectedValue: _heardFrom,
+          value: _heardFrom,
           onSelect: (v) => setState(() => _heardFrom = v),
         );
 
       case 3:
+        final invalid = _dobCtrl.text.length == 8 && !_isValidDob(_dobCtrl.text);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'What year were you born?',
+              'When Were You Born?',
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.4,
+                color: AppColors.darkTextPrimary,
+                letterSpacing: -0.5,
               ),
             ),
             const SizedBox(height: 8),
             const Text(
-              'We only need the year.',
-              style: TextStyle(fontSize: 14, color: Color(0xFF8EA8B5)),
+              'Enter your date of birth as dd/mm/yy.',
+              style: TextStyle(fontSize: 14, color: AppColors.darkTextSecondary),
             ),
             const SizedBox(height: 22),
             TextField(
-              controller: _birthYearCtrl,
+              controller: _dobCtrl,
               keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(4),
-              ],
+              inputFormatters: [_DobInputFormatter()],
               style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
+                color: AppColors.darkTextPrimary,
+                fontSize: 18,
                 fontWeight: FontWeight.w600,
+                letterSpacing: 1.5,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'For example, 2009',
-                hintStyle: const TextStyle(color: Color(0xFF6B8492)),
-                filled: true,
-                fillColor: const Color(0xFF213744),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 17,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(
-                    color: Color(0xFFC2EBD2),
-                    width: 1.4,
-                  ),
-                ),
+                hintText: 'dd/mm/yy',
+                hintStyle: const TextStyle(color: AppColors.darkTextSecondary),
+                errorText: invalid ? 'Enter a valid calendar date' : null,
               ),
             ),
           ],
         );
 
       case 4:
-        return _buildMultiChoiceStep(
+        return _multiChoice(
           title: 'Which exam are you preparing for?',
           subtitle: 'Choose all that apply.',
           options: const [
@@ -442,18 +404,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'CUET',
             'Something else',
           ],
-          selectedValues: _selectedExams,
+          values: _selectedExams,
           onToggle: (v) => setState(() {
-            if (_selectedExams.contains(v)) {
-              _selectedExams.remove(v);
-            } else {
-              _selectedExams.add(v);
-            }
+            _selectedExams.contains(v)
+                ? _selectedExams.remove(v)
+                : _selectedExams.add(v);
           }),
         );
 
       case 5:
-        return _buildSingleChoiceStep(
+        return _singleChoice(
           title: 'How often do you study?',
           options: const [
             'Every day',
@@ -461,20 +421,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'A few days a week',
             'Only before exams',
           ],
-          selectedValue: _studyFrequency,
+          value: _studyFrequency,
           onSelect: (v) => setState(() => _studyFrequency = v),
         );
 
       case 6:
-        return _buildSingleChoiceStep(
+        return _singleChoice(
           title: 'How long can you study in one go?',
-          subtitle: 'Be honest. We will start from here.',
+          subtitle: 'Be honest. We will build up from here.',
           options: const [
             'Less than 25 minutes',
             '25 to 40 minutes',
             'More than 40 minutes',
           ],
-          selectedValue: _singleGoDuration,
+          value: _singleGoDuration,
           onSelect: (v) => setState(() {
             _singleGoDuration = v;
             _selectedPlan = _suggestedPlan;
@@ -482,7 +442,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         );
 
       case 7:
-        return _buildMultiChoiceStep(
+        return _multiChoice(
           title: 'What distracts you the most?',
           subtitle: 'Choose all that apply.',
           options: const [
@@ -492,21 +452,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             'YouTube',
             'Movies and series',
             'Music',
+            'Daydreaming',
             'Friends or family',
             'Noise around me',
           ],
-          selectedValues: _selectedDistractions,
+          values: _selectedDistractions,
           onToggle: (v) => setState(() {
-            if (_selectedDistractions.contains(v)) {
-              _selectedDistractions.remove(v);
-            } else {
-              _selectedDistractions.add(v);
-            }
+            _selectedDistractions.contains(v)
+                ? _selectedDistractions.remove(v)
+                : _selectedDistractions.add(v);
           }),
         );
 
       case 8:
-        return _buildSingleChoiceStep(
+        return _singleChoice(
           title: 'How long are you on your phone each day?',
           subtitle: 'A guess is fine.',
           options: const [
@@ -515,262 +474,204 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             '4 to 6 hours',
             'More than 6 hours',
           ],
-          selectedValue: _phoneUsage,
+          value: _phoneUsage,
           onSelect: (v) => setState(() => _phoneUsage = v),
         );
 
       case 9:
-        return _buildSingleChoiceStep(
+        return _singleChoice(
           title: 'When do you study best?',
-          options: const [
-            'Early morning',
-            'Afternoon',
-            'Evening',
-            'Late night',
-          ],
-          selectedValue: _bestStudyTime,
+          options: const ['Early morning', 'Afternoon', 'Evening', 'Late night'],
+          value: _bestStudyTime,
           onSelect: (v) => setState(() => _bestStudyTime = v),
         );
 
       case 10:
-        final hourOptions = const [
-          (1, '1 hour'),
-          (2, '2 hours'),
-          (3, '3 hours'),
-          (4, '4 hours'),
-          (6, '6 hours'),
-        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'How much do you want to study each day?',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.4,
-              ),
-            ),
+            const Text('How much do you want to study each day?',
+                style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.darkTextPrimary,
+                    letterSpacing: -0.4)),
             const SizedBox(height: 8),
-            const Text(
-              'You can change this later.',
-              style: TextStyle(fontSize: 14, color: Color(0xFF8EA8B5)),
-            ),
+            const Text('You can change this later.',
+                style:
+                    TextStyle(fontSize: 14, color: AppColors.darkTextSecondary)),
             const SizedBox(height: 22),
-            ...hourOptions.map((item) {
-              final selected = _dailyStudyHours == item.$1;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _OptionTile(
+            for (final item in const [
+              (1, '1 hour'),
+              (2, '2 hours'),
+              (3, '3 hours'),
+              (4, '4 hours'),
+              (6, '6 hours'),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _OptionCard(
                   title: item.$2,
-                  selected: selected,
+                  selected: _dailyStudyHours == item.$1,
                   onTap: () => setState(() => _dailyStudyHours = item.$1),
                 ),
-              );
-            }),
+              ),
           ],
         );
 
       case 11:
         final suggested = _suggestedPlan;
-        final active = _effectivePlan;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Choose your study plan',
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.4,
-              ),
-            ),
+            const Text('Choose your study plan',
+                style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.darkTextPrimary,
+                    letterSpacing: -0.4)),
             const SizedBox(height: 8),
             Text(
-              'We suggest ${suggested.displayName}. Sessions get longer as you improve.',
-              style: const TextStyle(fontSize: 14, color: Color(0xFF8EA8B5)),
+              'Recommended: ${suggested.displayName}. Sessions grow as you complete blocks.',
+              style: const TextStyle(
+                  fontSize: 14, color: AppColors.darkTextSecondary),
             ),
             const SizedBox(height: 22),
-            ...StudyPlanType.values.map((plan) {
-              final sessions = _sessionsForPlan(plan);
-              final selected = active == plan;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _OptionTile(
-                  title: plan.displayName,
-                  subtitle:
-                      '${plan.baseStudyMinutes} min study, ${plan.baseBreakMinutes} min break. '
-                      '$sessions sessions for ${_effectiveDailyHours}h.',
-                  selected: selected,
-                  onTap: () => setState(() => _selectedPlan = plan),
-                ),
-              );
-            }),
+            ...StudyPlanType.values.map((p) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _OptionCard(
+                    title: p.displayName,
+                    subtitle:
+                        '${p.baseStudyMinutes}m study, ${p.baseBreakMinutes}m break · ${_sessionsForPlan(p)} sessions for ${_effectiveDailyHours}h',
+                    selected: _effectivePlan == p,
+                    onTap: () => setState(() => _selectedPlan = p),
+                  ),
+                )),
           ],
         );
 
-      case 12:
       default:
         final plan = _effectivePlan;
-        final sessions = _sessionsForPlan(plan);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 36),
-            const Icon(
-              Icons.check_circle_outline_rounded,
-              size: 62,
-              color: Color(0xFFC2EBD2),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Your plan is ready',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.4,
-              ),
-            ),
+            const Icon(Icons.check_circle_outline_rounded,
+                size: 56, color: AppColors.darkMint),
+            const SizedBox(height: 22),
+            const Text('Your plan is ready',
+                style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.darkTextPrimary,
+                    letterSpacing: -0.5)),
             const SizedBox(height: 10),
             Text(
-              '${plan.displayName}: $sessions sessions of ${plan.baseStudyMinutes} minutes a day. '
-              'Create an account to save it.',
+              '${plan.displayName}: ${_sessionsForPlan(plan)} sessions of ${plan.baseStudyMinutes} minutes daily. Create your account to lock it in.',
               style: const TextStyle(
-                fontSize: 15,
-                height: 1.45,
-                color: Color(0xFF8EA8B5),
-              ),
+                  fontSize: 15,
+                  height: 1.48,
+                  color: AppColors.darkTextSecondary),
             ),
           ],
         );
     }
   }
 
-  Widget _buildSingleChoiceStep({
+  Widget _singleChoice({
     required String title,
     String? subtitle,
     required List<String> options,
-    required String? selectedValue,
+    required String? value,
     required ValueChanged<String> onSelect,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-            letterSpacing: -0.4,
-          ),
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF8EA8B5)),
-          ),
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.darkTextPrimary,
+                  letterSpacing: -0.4)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 8),
+            Text(subtitle,
+                style: const TextStyle(
+                    fontSize: 14, color: AppColors.darkTextSecondary)),
+          ],
+          const SizedBox(height: 22),
+          ...options.map((o) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _OptionCard(
+                  title: o,
+                  selected: value == o,
+                  onTap: () => onSelect(o),
+                ),
+              )),
         ],
-        const SizedBox(height: 22),
-        ...options.map((opt) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _OptionTile(
-              title: opt,
-              selected: selectedValue == opt,
-              onTap: () => onSelect(opt),
-            ),
-          );
-        }),
-      ],
-    );
-  }
+      );
 
-  Widget _buildMultiChoiceStep({
+  Widget _multiChoice({
     required String title,
     required String subtitle,
     required List<String> options,
-    required Set<String> selectedValues,
+    required Set<String> values,
     required ValueChanged<String> onToggle,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w800,
-            color: Colors.white,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          subtitle,
-          style: const TextStyle(fontSize: 14, color: Color(0xFF8EA8B5)),
-        ),
-        const SizedBox(height: 22),
-        ...options.map((opt) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _OptionTile(
-              title: opt,
-              selected: selectedValues.contains(opt),
-              onTap: () => onToggle(opt),
-            ),
-          );
-        }),
-      ],
-    );
-  }
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.darkTextPrimary,
+                  letterSpacing: -0.4)),
+          const SizedBox(height: 8),
+          Text(subtitle,
+              style: const TextStyle(
+                  fontSize: 14, color: AppColors.darkTextSecondary)),
+          const SizedBox(height: 22),
+          ...options.map((o) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _OptionCard(
+                  title: o,
+                  selected: values.contains(o),
+                  onTap: () => onToggle(o),
+                ),
+              )),
+        ],
+      );
 }
 
-class _FeatureHighlightRow extends StatelessWidget {
+class _HelpRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
 
-  const _FeatureHighlightRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+  const _HelpRow(this.icon, this.title, this.subtitle);
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, color: const Color(0xFFC2EBD2), size: 22),
-        ),
-        const SizedBox(width: 16),
+        Icon(icon, color: AppColors.darkMint, size: 22),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkTextPrimary)),
               const SizedBox(height: 3),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFF8EA8B5),
-                ),
-              ),
+              Text(subtitle,
+                  style: const TextStyle(
+                      fontSize: 13.5, color: AppColors.darkTextSecondary)),
             ],
           ),
         ),
@@ -779,13 +680,13 @@ class _FeatureHighlightRow extends StatelessWidget {
   }
 }
 
-class _OptionTile extends StatelessWidget {
+class _OptionCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool selected;
   final VoidCallback onTap;
 
-  const _OptionTile({
+  const _OptionCard({
     required this.title,
     this.subtitle,
     required this.selected,
@@ -796,20 +697,18 @@ class _OptionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 160),
         padding: EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: subtitle == null ? 16 : 14,
-        ),
+            horizontal: 16, vertical: subtitle == null ? 15 : 13),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF213A47) : const Color(0xFF172C37),
-          borderRadius: BorderRadius.circular(14),
+          color: selected ? const Color(0xFF1A2D37) : AppColors.darkSurface,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected
-                ? const Color(0xFFC2EBD2).withAlpha(110)
-                : Colors.white.withAlpha(14),
+                ? AppColors.darkMint.withAlpha(140)
+                : AppColors.darkBorder,
           ),
         ),
         child: Row(
@@ -818,54 +717,37 @@ class _OptionTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle!,
+                  Text(title,
                       style: const TextStyle(
-                        fontSize: 12.5,
-                        color: Color(0xFF8EA8B5),
-                      ),
-                    ),
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.darkTextPrimary)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 3),
+                    Text(subtitle!,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.darkTextSecondary)),
                   ],
                 ],
               ),
             ),
             const SizedBox(width: 12),
-            if (selected)
-              Container(
-                width: 22,
-                height: 22,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFC2EBD2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_rounded,
-                  size: 15,
-                  color: Color(0xFF0E1F28),
-                ),
-              )
-            else
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: const Color(0xFF6B8492),
-                    width: 1.8,
-                  ),
+            Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? AppColors.darkMint : Colors.transparent,
+                border: Border.all(
+                  color: selected ? AppColors.darkMint : AppColors.darkBorder,
+                  width: 1.8,
                 ),
               ),
+              child: selected
+                  ? const Icon(Icons.check_rounded,
+                      size: 13, color: AppColors.darkBg)
+                  : null,
+            ),
           ],
         ),
       ),
