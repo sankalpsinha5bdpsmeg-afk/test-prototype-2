@@ -26,7 +26,7 @@ class SettingsScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Native Permissions Section
+        // Native Android Permissions
         Container(
           decoration: BoxDecoration(
             color: surface,
@@ -36,11 +36,31 @@ class SettingsScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
-                child: Text('Android Permissions',
-                    style:
-                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Android Permissions',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Re-check permissions',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: state.refreshPermissionsAndScreenTime,
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.query_stats_rounded),
@@ -69,6 +89,20 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 onTap: state.requestOverlayAccess,
               ),
+              Divider(height: 1, color: border),
+              ListTile(
+                leading: const Icon(Icons.block_rounded),
+                title: const Text('App Blocker (Accessibility)'),
+                subtitle: Text(
+                  'Blocks selected apps during active focus sessions',
+                  style: TextStyle(fontSize: 11.5, color: muted),
+                ),
+                trailing: _PermBadge(
+                  granted: state.hasAccessibilityPermission,
+                  accent: accent,
+                ),
+                onTap: state.requestAccessibilityAccess,
+              ),
             ],
           ),
         ),
@@ -87,9 +121,10 @@ class SettingsScreen extends StatelessWidget {
             children: [
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
-                child: Text('Appearance & Widgets',
-                    style:
-                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                child: Text(
+                  'Appearance & Widgets',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                ),
               ),
               SwitchListTile(
                 title: const Text('Dark Mode'),
@@ -145,52 +180,26 @@ class SettingsScreen extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: muted),
                 ),
                 trailing: const Icon(Icons.edit_outlined, size: 18),
-                onTap: () => _editParentEmail(context, state),
+                onTap: () => _showEditParentEmailDialog(context, state),
               ),
               Divider(height: 1, color: border),
               ListTile(
-                leading: const Icon(Icons.restart_alt_rounded,
-                    color: AppColors.coral),
+                leading: const Icon(
+                  Icons.restart_alt_rounded,
+                  color: AppColors.coral,
+                ),
                 title: const Text(
                   'Reset Study Data to 0',
                   style: TextStyle(
-                      color: AppColors.coral, fontWeight: FontWeight.w700),
+                    color: AppColors.coral,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 subtitle: Text(
                   'Clears focus time, sessions, goals & saved links',
                   style: TextStyle(fontSize: 11.5, color: muted),
                 ),
-                onTap: () async {
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Reset All Study Data?'),
-                      content: const Text(
-                        'This clears your recorded hours, sessions, goals, and saved links back to 0.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.coral),
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Reset'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (ok == true) {
-                    await state.resetAllProgress();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('All study data reset to 0.')),
-                      );
-                    }
-                  }
-                },
+                onTap: () => _confirmReset(context, state),
               ),
             ],
           ),
@@ -199,64 +208,134 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _editParentEmail(BuildContext context, AppState state) {
-    final ctrl = TextEditingController(text: state.account.parentEmail);
-    String? error;
-    showDialog(
+  void _showEditParentEmailDialog(BuildContext context, AppState state) {
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Parent\'s Email'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: AppColors.coral.withAlpha(20),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.coral.withAlpha(90)),
-                ),
-                child: const Text(
-                  'It Will Be Used For Emergency Stop',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
-                  labelText: 'Parent\'s email',
-                  errorText: error,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final em = ctrl.text.trim();
-                if (!AuthService.isValidEmail(em)) {
-                  setD(() => error = 'Enter a valid email address.');
-                  return;
-                }
-                await state.updateParentEmail(em);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+      builder: (_) => _EditParentEmailDialog(
+        initialEmail: state.account.parentEmail,
+        onSave: state.updateParentEmail,
       ),
+    );
+  }
+
+  Future<void> _confirmReset(BuildContext context, AppState state) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset All Study Data?'),
+        content: const Text(
+          'This clears your recorded hours, sessions, goals, and saved links back to 0.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await state.resetAllProgress();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('All study data reset to 0.')),
+        );
+      }
+    }
+  }
+}
+
+class _EditParentEmailDialog extends StatefulWidget {
+  final String initialEmail;
+  final Future<void> Function(String email) onSave;
+
+  const _EditParentEmailDialog({
+    required this.initialEmail,
+    required this.onSave,
+  });
+
+  @override
+  State<_EditParentEmailDialog> createState() => _EditParentEmailDialogState();
+}
+
+class _EditParentEmailDialogState extends State<_EditParentEmailDialog> {
+  late final TextEditingController _ctrl;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final em = _ctrl.text.trim();
+    if (!AuthService.isValidEmail(em)) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    await widget.onSave(em);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Parent\'s Email'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.coral.withAlpha(20),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.coral.withAlpha(90)),
+            ),
+            child: const Text(
+              'It Will Be Used For Emergency Stop',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            onSubmitted: (_) => _submit(),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Parent\'s email',
+              errorText: _error,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }
