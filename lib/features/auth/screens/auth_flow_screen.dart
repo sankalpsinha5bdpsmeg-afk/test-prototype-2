@@ -1,51 +1,140 @@
-import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/core/widgets/riodart_logo.dart';
-import 'package:riodart/models/study_models.dart';
+import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
+import 'package:riodart/features/shell/main_shell.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
+import 'package:riodart/widgets/riodart_logo.dart';
 
-enum AuthEntryMode { login, createAccount }
+enum AuthMode { login, signUp, verifySignupOtp, forgotPassword, resetOtp }
 
-enum _AuthStep {
-  methodChoice,
-  returningLogin,
-  name,
-  studentClass,
-  board,
-  emailAndPassword,
-  verifyCode,
-  parentEmail,
-}
+class PendingOnboardingDraft {
+  static const String _key = 'riodart_pending_onboarding_v1';
 
-class AuthFlowScreen extends StatefulWidget {
-  final AuthEntryMode initialMode;
-  final String dob;
+  final String displayName;
   final String heardFrom;
+  final String birthDob;
+  final String currentClass;
+  final String board;
   final List<String> exams;
   final String studyFrequency;
   final String singleGoDuration;
   final List<String> distractions;
   final String phoneUsage;
-  final String bestStudyTime;
   final int dailyStudyHours;
-  final StudyPlanType plan;
+  final int planIndex;
+  final String parentEmail;
+
+  const PendingOnboardingDraft({
+    required this.displayName,
+    required this.heardFrom,
+    required this.birthDob,
+    required this.currentClass,
+    required this.board,
+    required this.exams,
+    required this.studyFrequency,
+    required this.singleGoDuration,
+    required this.distractions,
+    required this.phoneUsage,
+    required this.dailyStudyHours,
+    required this.planIndex,
+    required this.parentEmail,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'displayName': displayName,
+        'heardFrom': heardFrom,
+        'birthDob': birthDob,
+        'currentClass': currentClass,
+        'board': board,
+        'exams': exams,
+        'studyFrequency': studyFrequency,
+        'singleGoDuration': singleGoDuration,
+        'distractions': distractions,
+        'phoneUsage': phoneUsage,
+        'dailyStudyHours': dailyStudyHours,
+        'planIndex': planIndex,
+        'parentEmail': parentEmail,
+      };
+
+  factory PendingOnboardingDraft.fromMap(Map<String, dynamic> m) =>
+      PendingOnboardingDraft(
+        displayName: m['displayName'] as String? ?? '',
+        heardFrom: m['heardFrom'] as String? ?? '',
+        birthDob: m['birthDob'] as String? ?? '',
+        currentClass: m['currentClass'] as String? ?? '',
+        board: m['board'] as String? ?? '',
+        exams: (m['exams'] as List?)?.map((e) => e.toString()).toList() ?? [],
+        studyFrequency: m['studyFrequency'] as String? ?? '',
+        singleGoDuration: m['singleGoDuration'] as String? ?? '',
+        distractions:
+            (m['distractions'] as List?)?.map((e) => e.toString()).toList() ??
+                [],
+        phoneUsage: m['phoneUsage'] as String? ?? '',
+        dailyStudyHours: (m['dailyStudyHours'] as num?)?.toInt() ?? 2,
+        planIndex: (m['planIndex'] as num?)?.toInt() ?? 2,
+        parentEmail: m['parentEmail'] as String? ?? '',
+      );
+
+  static Future<void> save(PendingOnboardingDraft draft) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, jsonEncode(draft.toMap()));
+  }
+
+  static Future<PendingOnboardingDraft?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_key);
+    if (raw == null) return null;
+    try {
+      return PendingOnboardingDraft.fromMap(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
+  }
+
+  static Future<bool> applyIfPresent(AppState state) async {
+    final draft = await load();
+    if (draft == null) return false;
+    final plan = StudyPlanType
+        .values[draft.planIndex.clamp(0, StudyPlanType.values.length - 1)];
+    await state.completeOnboarding(
+      displayName: draft.displayName,
+      heardFrom: draft.heardFrom,
+      birthDob: draft.birthDob,
+      currentClass: draft.currentClass,
+      board: draft.board,
+      exams: draft.exams,
+      studyFrequency: draft.studyFrequency,
+      singleGoDuration: draft.singleGoDuration,
+      distractions: draft.distractions,
+      phoneUsage: draft.phoneUsage,
+      dailyStudyHours: draft.dailyStudyHours,
+      plan: plan,
+      parentEmail: draft.parentEmail,
+    );
+    await clear();
+    return true;
+  }
+}
+
+class AuthFlowScreen extends StatefulWidget {
+  final AuthMode initialMode;
+  final PendingOnboardingDraft? pendingDraft;
 
   const AuthFlowScreen({
     super.key,
-    required this.initialMode,
-    this.dob = '',
-    this.heardFrom = '',
-    this.exams = const [],
-    this.studyFrequency = '',
-    this.singleGoDuration = '',
-    this.distractions = const [],
-    this.phoneUsage = '',
-    this.bestStudyTime = '',
-    this.dailyStudyHours = 2,
-    this.plan = StudyPlanType.focusAchiever,
+    this.initialMode = AuthMode.login,
+    this.pendingDraft,
   });
 
   @override
@@ -53,827 +142,492 @@ class AuthFlowScreen extends StatefulWidget {
 }
 
 class _AuthFlowScreenState extends State<AuthFlowScreen> {
-  late _AuthStep _step;
-  final List<_AuthStep> _history = [];
-
-  String _authMethod = 'email';
-  String _googleEmail = '';
-
-  final _nameCtrl = TextEditingController();
-  bool _isOtherClass = false;
-  bool _pickedClassChoice = false;
-  final _classCtrl = TextEditingController();
-  String _board = '';
+  late AuthMode _mode;
+  bool _loading = false;
+  bool _obscurePassword = true;
+  bool _routing = false;
+  String? _error;
+  String? _info;
 
   final _emailCtrl = TextEditingController();
-  final _pwCtrl = TextEditingController();
-  final _confirmPwCtrl = TextEditingController();
-  bool _hidePw = true;
-
+  final _passCtrl = TextEditingController();
+  final _newPassCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
-  String _expectedCode = '';
-  int _resendCooldown = 0;
-  Timer? _cooldownTimer;
-
-  final _parentCtrl = TextEditingController();
-
-  final _loginEmailCtrl = TextEditingController();
-  final _loginPwCtrl = TextEditingController();
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _step = widget.initialMode == AuthEntryMode.login
-        ? _AuthStep.returningLogin
-        : _AuthStep.methodChoice;
+    _mode = widget.initialMode;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = AppStateScope.of(context);
+    if (state.isAuthenticated && !_routing) {
+      _routing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _finishAfterAuth());
+    }
   }
 
   @override
   void dispose() {
-    _cooldownTimer?.cancel();
-    _nameCtrl.dispose();
-    _classCtrl.dispose();
     _emailCtrl.dispose();
-    _pwCtrl.dispose();
-    _confirmPwCtrl.dispose();
+    _passCtrl.dispose();
+    _newPassCtrl.dispose();
     _codeCtrl.dispose();
-    _parentCtrl.dispose();
-    _loginEmailCtrl.dispose();
-    _loginPwCtrl.dispose();
     super.dispose();
   }
 
-  void _push(_AuthStep next) {
-    _history.add(_step);
-    setState(() {
-      _error = null;
-      _step = next;
-    });
-  }
-
-  void _back() {
-    if (_history.isNotEmpty) {
-      setState(() {
-        _error = null;
-        _step = _history.removeLast();
-      });
-    } else {
-      Navigator.of(context).pop(false);
-    }
-  }
-
-  void _startCooldown() {
-    _cooldownTimer?.cancel();
-    setState(() => _resendCooldown = 30);
-    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      if (_resendCooldown <= 1) {
-        t.cancel();
-        setState(() => _resendCooldown = 0);
-      } else {
-        setState(() => _resendCooldown--);
-      }
-    });
-  }
-
-  Future<void> _openGooglePicker() async {
-    final saved = await AuthService.getSavedGoogleAccounts();
-    final addCtrl = TextEditingController();
+  Future<void> _finishAfterAuth() async {
+    if (!mounted) return;
+    final state = AppStateScope.of(context);
+    await state.initializedFuture;
     if (!mounted) return;
 
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Choose Google Account'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ...saved.map((em) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const CircleAvatar(
-                      radius: 16,
-                      backgroundColor: AppColors.darkCard,
-                      child: Icon(Icons.account_circle_rounded,
-                          size: 18, color: AppColors.darkMint),
-                    ),
-                    title: Text(em, style: const TextStyle(fontSize: 13.5)),
-                    onTap: () => Navigator.pop(ctx, em),
-                  )),
-              const Divider(height: 18),
-              const Text(
-                'Add another Google account',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: addCtrl,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  hintText: 'you@gmail.com',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final em = addCtrl.text.trim();
-              if (AuthService.isValidEmail(em)) Navigator.pop(ctx, em);
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-
-    if (chosen == null || !mounted) return;
-
-    final existing = await AuthService.getAccountByEmail(chosen);
-    if (existing != null && widget.initialMode == AuthEntryMode.login) {
-      await _finishWithAccount(existing.copyWith(isSignedIn: true), null);
+    if (state.hasCompletedOnboarding) {
+      await PendingOnboardingDraft.clear();
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const MainShell()),
+        (_) => false,
+      );
       return;
     }
 
-    _authMethod = 'google';
-    _googleEmail = chosen;
-    _emailCtrl.text = chosen;
-    _push(_AuthStep.name);
+    if (widget.pendingDraft != null) {
+      final d = widget.pendingDraft!;
+      final plan = StudyPlanType
+          .values[d.planIndex.clamp(0, StudyPlanType.values.length - 1)];
+      await state.completeOnboarding(
+        displayName: d.displayName,
+        heardFrom: d.heardFrom,
+        birthDob: d.birthDob,
+        currentClass: d.currentClass,
+        board: d.board,
+        exams: d.exams,
+        studyFrequency: d.studyFrequency,
+        singleGoDuration: d.singleGoDuration,
+        distractions: d.distractions,
+        phoneUsage: d.phoneUsage,
+        dailyStudyHours: d.dailyStudyHours,
+        plan: plan,
+        parentEmail: d.parentEmail,
+      );
+      await PendingOnboardingDraft.clear();
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const MainShell()),
+        (_) => false,
+      );
+      return;
+    }
+
+    final applied = await PendingOnboardingDraft.applyIfPresent(state);
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => applied
+            ? const MainShell()
+            : const OnboardingScreen(isAlreadyAuthenticated: true),
+      ),
+      (_) => false,
+    );
   }
 
-  Future<void> _submitReturningLogin() async {
-    final em = _loginEmailCtrl.text.trim();
-    final pw = _loginPwCtrl.text;
-    if (!AuthService.isValidEmail(em)) {
+  Future<void> _run(Future<void> Function() action) async {
+    if (!SupabaseConfig.isConfigured || !AuthService.isInitialized) {
+      setState(() {
+        _error =
+            'Supabase is not configured. Rebuild with SUPABASE_URL and SUPABASE_KEY.';
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = AuthService.friendlyError(e));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    final email = _emailCtrl.text.trim();
+    if (!AuthService.isValidEmail(email)) {
       setState(() => _error = 'Enter a valid email address.');
       return;
     }
-    if (pw.length < 6) {
-      setState(() => _error = 'Password must be at least 6 characters.');
-      return;
+
+    switch (_mode) {
+      case AuthMode.login:
+        if (!AuthService.isValidPassword(_passCtrl.text)) {
+          setState(() => _error = 'Password must be at least 8 characters.');
+          return;
+        }
+        await _run(() async {
+          await AuthService.signInWithEmail(
+            email: email,
+            password: _passCtrl.text,
+          );
+          if (!mounted) return;
+          if (!_routing) {
+            _routing = true;
+            await _finishAfterAuth();
+          }
+        });
+        break;
+
+      case AuthMode.signUp:
+        if (!AuthService.isValidPassword(_passCtrl.text)) {
+          setState(() => _error = 'Password must be at least 8 characters.');
+          return;
+        }
+        await _run(() async {
+          final res = await AuthService.signUpWithEmail(
+            email: email,
+            password: _passCtrl.text,
+            displayName: widget.pendingDraft?.displayName,
+          );
+          if (res.session != null && !_routing) {
+            _routing = true;
+            await _finishAfterAuth();
+          } else if (mounted) {
+            setState(() {
+              _mode = AuthMode.verifySignupOtp;
+              _codeCtrl.clear();
+              _info = 'We sent a verification code to $email.';
+            });
+          }
+        });
+        break;
+
+      case AuthMode.verifySignupOtp:
+        final code = _codeCtrl.text.trim();
+        if (code.isEmpty) {
+          setState(() => _error = 'Enter the verification code from your email.');
+          return;
+        }
+        await _run(() async {
+          await AuthService.verifyEmailCode(
+            email: email,
+            code: code,
+            type: OtpType.signup,
+          );
+          if (!mounted) return;
+          if (!_routing) {
+            _routing = true;
+            await _finishAfterAuth();
+          }
+        });
+        break;
+
+      case AuthMode.forgotPassword:
+        await _run(() async {
+          await AuthService.sendPasswordResetCode(email);
+          if (mounted) {
+            setState(() {
+              _mode = AuthMode.resetOtp;
+              _codeCtrl.clear();
+              _newPassCtrl.clear();
+              _info = 'Recovery code sent to $email.';
+            });
+          }
+        });
+        break;
+
+      case AuthMode.resetOtp:
+        final code = _codeCtrl.text.trim();
+        if (code.isEmpty) {
+          setState(() => _error = 'Enter the recovery code from your email.');
+          return;
+        }
+        if (!AuthService.isValidPassword(_newPassCtrl.text)) {
+          setState(() => _error = 'New password must be at least 8 characters.');
+          return;
+        }
+        await _run(() async {
+          await AuthService.verifyRecoveryAndSetPassword(
+            email: email,
+            code: code,
+            newPassword: _newPassCtrl.text,
+          );
+          if (!mounted) return;
+          if (!_routing) {
+            _routing = true;
+            await _finishAfterAuth();
+          }
+        });
+        break;
     }
-    final acct = await AuthService.signInWithEmail(email: em, password: pw);
-    if (acct == null) {
-      setState(() => _error = 'No matching account found on this device.');
-      return;
-    }
-    await _finishWithAccount(acct.copyWith(isSignedIn: true), null);
   }
 
-  void _sendVerificationCode() {
-    _expectedCode = AuthService.generateSixDigitCode();
-    _codeCtrl.clear();
-    _startCooldown();
-  }
-
-  Future<void> _finishWithAccount(UserAccount acct, String? password) async {
-    await AuthService.registerLocalAccount(account: acct, password: password);
-    if (!mounted) return;
-    final state = AppStateScope.of(context);
-    if (state.hasCompletedOnboarding) {
-      await state.saveAccount(acct);
-    } else {
-      await state.completeOnboarding(
-        heardFrom: widget.heardFrom,
-        birthDob: widget.dob,
-        exams: widget.exams,
-        studyFrequency: widget.studyFrequency,
-        singleGoDuration: widget.singleGoDuration,
-        distractions: widget.distractions,
-        phoneUsage: widget.phoneUsage,
-        bestStudyTime: widget.bestStudyTime,
-        dailyStudyHours: widget.dailyStudyHours,
-        plan: widget.plan,
-        signedInAccount: acct,
-      );
+  Future<void> _googleSignIn() async {
+    if (widget.pendingDraft != null) {
+      await PendingOnboardingDraft.save(widget.pendingDraft!);
     }
-    if (mounted) Navigator.of(context).pop(true);
-  }
-
-  Future<void> _completeSignup() async {
-    final parent = _parentCtrl.text.trim();
-    if (parent.isEmpty) {
-      setState(() => _error = 'Enter your parent\'s email to continue.');
-      return;
-    }
-    if (!AuthService.isValidEmail(parent)) {
-      setState(() => _error = 'Enter a valid parent email address.');
-      return;
-    }
-    final acct = UserAccount(
-      name: _nameCtrl.text.trim(),
-      dob: widget.dob,
-      currentClass: _isOtherClass ? 'Others' : _classCtrl.text.trim(),
-      isOtherClass: _isOtherClass,
-      board: _isOtherClass ? '' : _board,
-      email: (_authMethod == 'google' ? _googleEmail : _emailCtrl.text).trim(),
-      authMethod: _authMethod,
-      emailVerified: true,
-      parentEmail: parent,
-      isSignedIn: true,
-    );
-    await _finishWithAccount(acct, _authMethod == 'email' ? _pwCtrl.text : null);
+    await _run(() async {
+      await AuthService.signInWithGoogle();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: _history.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.darkBg,
-        appBar: AppBar(
-          leading: IconButton(
-            onPressed: _back,
-            icon: const Icon(Icons.arrow_back_rounded,
-                color: AppColors.darkTextPrimary),
-          ),
-          title: const RiodartWordmark(fontSize: 18),
-          centerTitle: true,
-        ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: KeyedSubtree(
-                        key: ValueKey(_step),
-                        child: _buildStep(),
-                      ),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _error!,
-                        style: const TextStyle(
-                          color: AppColors.coral,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    final title = switch (_mode) {
+      AuthMode.login => 'Welcome back',
+      AuthMode.signUp => 'Create your account',
+      AuthMode.verifySignupOtp => 'Verify your email',
+      AuthMode.forgotPassword => 'Reset password',
+      AuthMode.resetOtp => 'Enter recovery code',
+    };
+
+    final subtitle = switch (_mode) {
+      AuthMode.login => 'Sign in to sync your focus sessions and rankings.',
+      AuthMode.signUp => 'Secure your streaks and sword rank across devices.',
+      AuthMode.verifySignupOtp =>
+        'Type the code sent to your email address (no link needed).',
+      AuthMode.forgotPassword =>
+        'We will email a one-time recovery code to reset your password.',
+      AuthMode.resetOtp =>
+        'Enter the code from your email and choose a new password (8+ chars).',
+    };
+
+    final cta = switch (_mode) {
+      AuthMode.login => 'Log In',
+      AuthMode.signUp => 'Create Account',
+      AuthMode.verifySignupOtp => 'Verify & Continue',
+      AuthMode.forgotPassword => 'Send Recovery Code',
+      AuthMode.resetOtp => 'Update Password',
+    };
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => Navigator.of(context).maybePop(),
         ),
       ),
-    );
-  }
-
-  Widget _buildStep() {
-    switch (_step) {
-      case _AuthStep.methodChoice:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Create your account',
-                style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            const Text(
-              'Save your study plan, sword rank, and leaderboard name.',
-              style: TextStyle(color: AppColors.darkTextSecondary, fontSize: 14),
-            ),
-            const SizedBox(height: 28),
-            _PrimaryBtn(
-              label: 'Continue with Email',
-              icon: Icons.mail_outline_rounded,
-              onTap: () {
-                _authMethod = 'email';
-                _push(_AuthStep.name);
-              },
-            ),
-            const SizedBox(height: 12),
-            _SecondaryBtn(
-              label: 'Continue with Google',
-              icon: Icons.g_mobiledata_rounded,
-              onTap: _openGooglePicker,
-            ),
-            const SizedBox(height: 22),
-            Center(
-              child: TextButton(
-                onPressed: () => _push(_AuthStep.returningLogin),
-                child: const Text(
-                  'Already have an account? Log in',
-                  style: TextStyle(color: AppColors.darkMint),
-                ),
-              ),
-            ),
-          ],
-        );
-
-      case _AuthStep.returningLogin:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Welcome back',
-                style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            const Text('Sign in with email or your Google account.',
-                style: TextStyle(color: AppColors.darkTextSecondary, fontSize: 14)),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _loginEmailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email address'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _loginPwCtrl,
-              obscureText: _hidePw,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _hidePw = !_hidePw),
-                  icon: Icon(_hidePw
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined),
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            _PrimaryBtn(label: 'Log in', onTap: _submitReturningLogin),
-            const SizedBox(height: 12),
-            _SecondaryBtn(
-              label: 'Continue with Google',
-              icon: Icons.g_mobiledata_rounded,
-              onTap: _openGooglePicker,
-            ),
-            const SizedBox(height: 20),
-            Center(
-              child: TextButton(
-                onPressed: () => _push(_AuthStep.methodChoice),
-                child: const Text('New here? Create an account',
-                    style: TextStyle(color: AppColors.darkMint)),
-              ),
-            ),
-          ],
-        );
-
-      case _AuthStep.name:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('What should we call you',
-                style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            const Text(
-              'This name will appear on the RioDart leaderboard.',
-              style: TextStyle(color: AppColors.darkTextSecondary, fontSize: 14),
-            ),
-            const SizedBox(height: 22),
-            TextField(
-              controller: _nameCtrl,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Your display name'),
-              onChanged: (_) => setState(() => _error = null),
-            ),
-            const SizedBox(height: 22),
-            _PrimaryBtn(
-              label: 'Continue',
-              onTap: () {
-                if (_nameCtrl.text.trim().length < 2) {
-                  setState(() => _error = 'Enter at least 2 characters.');
-                  return;
-                }
-                _push(_AuthStep.studentClass);
-              },
-            ),
-          ],
-        );
-
-      case _AuthStep.studentClass:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Current class',
-                style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            const Text('Write your class or choose Others.',
-                style: TextStyle(color: AppColors.darkTextSecondary, fontSize: 14)),
-            const SizedBox(height: 22),
-            _ChoiceTile(
-              title: 'Write your class',
-              selected: _pickedClassChoice && !_isOtherClass,
-              onTap: () => setState(() {
-                _pickedClassChoice = true;
-                _isOtherClass = false;
-                _error = null;
-              }),
-            ),
-            if (_pickedClassChoice && !_isOtherClass) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _classCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Class (e.g., 9, 10, 12)',
-                ),
-                onChanged: (_) => setState(() => _error = null),
-              ),
-            ],
-            const SizedBox(height: 12),
-            _ChoiceTile(
-              title: 'Others',
-              selected: _pickedClassChoice && _isOtherClass,
-              onTap: () => setState(() {
-                _pickedClassChoice = true;
-                _isOtherClass = true;
-                _board = '';
-                _error = null;
-              }),
-            ),
-            const SizedBox(height: 24),
-            _PrimaryBtn(
-              label: 'Continue',
-              onTap: () {
-                if (!_pickedClassChoice) {
-                  setState(() => _error = 'Choose one option to continue.');
-                  return;
-                }
-                if (_isOtherClass) {
-                  _push(_authMethod == 'google'
-                      ? _AuthStep.parentEmail
-                      : _AuthStep.emailAndPassword);
-                } else {
-                  if (_classCtrl.text.trim().isEmpty) {
-                    setState(() => _error = 'Enter your current class.');
-                    return;
-                  }
-                  _push(_AuthStep.board);
-                }
-              },
-            ),
-          ],
-        );
-
-      case _AuthStep.board:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Select your board',
-                style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 22),
-            for (final b in const ['ICSE', 'CBSE', 'OTHER'])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _ChoiceTile(
-                  title: b,
-                  selected: _board == b,
-                  onTap: () => setState(() {
-                    _board = b;
-                    _error = null;
-                  }),
-                ),
-              ),
-            const SizedBox(height: 18),
-            _PrimaryBtn(
-              label: 'Continue',
-              onTap: () {
-                if (_board.isEmpty) {
-                  setState(() => _error = 'Select your board.');
-                  return;
-                }
-                _push(_authMethod == 'google'
-                    ? _AuthStep.parentEmail
-                    : _AuthStep.emailAndPassword);
-              },
-            ),
-          ],
-        );
-
-      case _AuthStep.emailAndPassword:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Your email & password',
-                style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            const Text(
-              'We will send a 6-digit confirmation code to your registered email.',
-              style: TextStyle(color: AppColors.darkTextSecondary, fontSize: 14),
-            ),
-            const SizedBox(height: 22),
-            TextField(
-              controller: _emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email address'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _pwCtrl,
-              obscureText: _hidePw,
-              decoration: InputDecoration(
-                labelText: 'Create password',
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _hidePw = !_hidePw),
-                  icon: Icon(_hidePw
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirmPwCtrl,
-              obscureText: _hidePw,
-              decoration: const InputDecoration(labelText: 'Confirm password'),
-            ),
-            const SizedBox(height: 22),
-            _PrimaryBtn(
-              label: 'Send 6-digit code',
-              onTap: () {
-                final em = _emailCtrl.text.trim();
-                if (!AuthService.isValidEmail(em)) {
-                  setState(() => _error = 'Enter a valid email address.');
-                  return;
-                }
-                if (_pwCtrl.text.length < 6) {
-                  setState(() => _error = 'Password must be at least 6 characters.');
-                  return;
-                }
-                if (_pwCtrl.text != _confirmPwCtrl.text) {
-                  setState(() => _error = 'Passwords do not match.');
-                  return;
-                }
-                _sendVerificationCode();
-                _push(_AuthStep.verifyCode);
-              },
-            ),
-          ],
-        );
-
-      case _AuthStep.verifyCode:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Verify your email',
-                style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5)),
-            const SizedBox(height: 8),
-            Text(
-              'Enter the 6-digit confirmation code sent to ${_emailCtrl.text.trim()}.',
-              style: const TextStyle(
-                  color: AppColors.darkTextSecondary, fontSize: 14),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.darkCard,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.darkBorder),
-              ),
-              child: Text(
-                'Local verification mode (backend email hook pending) · Code: $_expectedCode',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.darkMint,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _codeCtrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 8,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-              decoration: const InputDecoration(hintText: '000000'),
-            ),
-            const SizedBox(height: 20),
-            _PrimaryBtn(
-              label: 'Verify & continue',
-              onTap: () {
-                if (_codeCtrl.text.trim() != _expectedCode) {
-                  setState(() => _error = 'Incorrect 6-digit code.');
-                  return;
-                }
-                _push(_AuthStep.parentEmail);
-              },
-            ),
-            const SizedBox(height: 10),
-            Center(
-              child: TextButton(
-                onPressed: _resendCooldown > 0 ? null : _sendVerificationCode,
-                child: Text(
-                  _resendCooldown > 0
-                      ? 'Resend code in ${_resendCooldown}s'
-                      : 'Resend 6-digit code',
-                ),
-              ),
-            ),
-          ],
-        );
-
-      case _AuthStep.parentEmail:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Parent\'s email',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
-                color: AppColors.darkCard,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.coral.withAlpha(110)),
-              ),
-              child: const Row(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Icon(
-                    Icons.shield_outlined,
-                    size: 18,
-                    color: AppColors.coral,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'It Will Be Used For Emergency Stop',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.darkTextPrimary,
-                      ),
+                  const RiodartLogo(size: 38),
+                  const SizedBox(width: 10),
+                  Text(
+                    'RIODART',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.2,
+                      color: isDark
+                          ? AppColors.darkTextPrimary
+                          : AppColors.lightTextPrimary,
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _parentCtrl,
-              autofocus: true,
-              keyboardType: TextInputType.emailAddress,
-              onChanged: (_) => setState(() => _error = null),
-              onSubmitted: (_) => _completeSignup(),
-              decoration: const InputDecoration(
-                labelText: 'Parent\'s email',
+              const SizedBox(height: 22),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.6,
+                ),
               ),
-            ),
-            const SizedBox(height: 22),
-            _PrimaryBtn(
-              label: 'Finish setup',
-              onTap: _completeSignup,
-            ),
-          ],
-        );
-    }
-  }
-}
-
-class _PrimaryBtn extends StatelessWidget {
-  final String label;
-  final IconData? icon;
-  final VoidCallback onTap;
-
-  const _PrimaryBtn({required this.label, this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: ElevatedButton.icon(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.darkMint,
-          foregroundColor: AppColors.darkBg,
-          elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        onPressed: onTap,
-        icon: icon != null ? Icon(icon, size: 20) : const SizedBox.shrink(),
-        label: Text(label,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      ),
-    );
-  }
-}
-
-class _SecondaryBtn extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _SecondaryBtn(
-      {required this.label, required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.darkTextPrimary,
-          side: const BorderSide(color: AppColors.darkBorder),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        onPressed: onTap,
-        icon: Icon(icon, size: 24),
-        label: Text(label,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-      ),
-    );
-  }
-}
-
-class _ChoiceTile extends StatelessWidget {
-  final String title;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ChoiceTile(
-      {required this.title, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1A2D37) : AppColors.darkSurface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected
-                ? AppColors.darkMint.withAlpha(140)
-                : AppColors.darkBorder,
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(title,
+              const SizedBox(height: 6),
+              Text(subtitle, style: TextStyle(color: muted, fontSize: 14)),
+              if (!SupabaseConfig.isConfigured) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.amber.withAlpha(30),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.amber.withAlpha(110)),
+                  ),
+                  child: const Text(
+                    'Warning: Build is missing SUPABASE_URL / SUPABASE_KEY dart-defines.',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 24),
+              TextField(
+                controller: _emailCtrl,
+                enabled: !_loading &&
+                    _mode != AuthMode.verifySignupOtp &&
+                    _mode != AuthMode.resetOtp,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  hintText: 'you@gmail.com',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+              ),
+              if (_mode == AuthMode.login || _mode == AuthMode.signUp) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _passCtrl,
+                  obscureText: _obscurePassword,
+                  decoration: InputDecoration(
+                    labelText: 'Password (8+ characters)',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (_mode == AuthMode.verifySignupOtp ||
+                  _mode == AuthMode.resetOtp) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _codeCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Verification code',
+                    hintText: 'Type the code from your email',
+                    prefixIcon: Icon(Icons.pin_outlined),
+                  ),
+                ),
+              ],
+              if (_mode == AuthMode.resetOtp) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _newPassCtrl,
+                  obscureText: _obscurePassword,
+                  decoration: const InputDecoration(
+                    labelText: 'New password (8+ characters)',
+                    prefixIcon: Icon(Icons.lock_reset_rounded),
+                  ),
+                ),
+              ],
+              if (_mode == AuthMode.login)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _loading
+                        ? null
+                        : () => setState(() {
+                              _mode = AuthMode.forgotPassword;
+                              _error = null;
+                              _info = null;
+                            }),
+                    child: const Text('Forgot password?'),
+                  ),
+                ),
+              if (_info != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _info!,
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
                   style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.darkTextPrimary)),
-            ),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked,
-              size: 20,
-              color: selected ? AppColors.darkMint : AppColors.darkTextSecondary,
-            ),
-          ],
+                    color: AppColors.coral,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: _loading ? null : _submit,
+                child: _loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                      )
+                    : Text(cta),
+              ),
+              if (_mode == AuthMode.verifySignupOtp) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () => _run(() async {
+                            await AuthService.resendSignupCode(
+                                _emailCtrl.text.trim());
+                            if (mounted) {
+                              setState(() => _info = 'A fresh code was sent.');
+                            }
+                          }),
+                  child: const Text('Resend code'),
+                ),
+              ],
+              if (_mode == AuthMode.login || _mode == AuthMode.signUp) ...[
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    const Expanded(child: Divider()),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text('OR', style: TextStyle(color: muted, fontSize: 12)),
+                    ),
+                    const Expanded(child: Divider()),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _loading ? null : _googleSignIn,
+                  icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
+                  label: const Text('Continue with Google'),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Center(
+                child: TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () => setState(() {
+                            _error = null;
+                            _info = null;
+                            _mode = _mode == AuthMode.login
+                                ? AuthMode.signUp
+                                : AuthMode.login;
+                          }),
+                  child: Text(
+                    _mode == AuthMode.login
+                        ? "New to RioDart? Create an account"
+                        : 'Back to Log In',
+                    style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
