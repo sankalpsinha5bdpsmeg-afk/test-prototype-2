@@ -1,57 +1,57 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // Dark Palette (matches dark UI & dark logo)
-  static const Color darkBg = Color(0xFF0E1D27);
-  static const Color darkSurface = Color(0xFF162A37);
-  static const Color darkCard = Color(0xFF1B3342);
-  static const Color darkMint = Color(0xFFB8EBD0);
-  static const Color darkTextPrimary = Color(0xFFEAF7F0);
-  static const Color darkTextSecondary = Color(0xFF8EA8B5);
+  // Refined Obsidian / Warm Stone Palette (replaces generic neon gradients)
+  static const Color darkBg = Color(0xFF091116);
+  static const Color darkSurface = Color(0xFF101C23);
+  static const Color darkCard = Color(0xFF16252E);
+  static const Color darkBorder = Color(0xFF21343F);
+  static const Color darkMint = Color(0xFFC8E6D5);
+  static const Color darkTextPrimary = Color(0xFFF2F5F4);
+  static const Color darkTextSecondary = Color(0xFF7E939E);
 
-  // Light Palette (matches light logo)
-  static const Color lightBg = Color(0xFFFAF9F6);
+  static const Color lightBg = Color(0xFFF4F5F2);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightCard = Color(0xFFF0F4F3);
-  static const Color lightNavy = Color(0xFF1A2B3C);
-  static const Color lightTeal = Color(0xFF2A8C7D);
-  static const Color lightTextSecondary = Color(0xFF5A6D7A);
+  static const Color lightCard = Color(0xFFEAECE7);
+  static const Color lightBorder = Color(0xFFD9DDD6);
+  static const Color lightNavy = Color(0xFF14262E);
+  static const Color lightTeal = Color(0xFF1F6E61);
+  static const Color lightTextSecondary = Color(0xFF5D6D72);
 
-  // Brand Accents
-  static const Color coral = Color(0xFFED553B);
-  static const Color timerPurple = Color(0xFF7B61FF);
-  static const Color timerPink = Color(0xFFFF59B4);
-  static const Color progressStart = Color(0xFF2FA89B);
-  static const Color progressEnd = Color(0xFF8FE36A);
-  static const Color gold = Color(0xFFF4C542);
-}
-
-class SwordMilestone {
-  final String name;
-  final int targetHours;
-  final Color color;
-
-  const SwordMilestone(this.name, this.targetHours, this.color);
+  // Disciplined accent tokens
+  static const Color coral = Color(0xFFD95F4B);
+  static const Color progressStart = Color(0xFF3E9E82);
+  static const Color progressEnd = Color(0xFFC8E6D5);
+  static const Color timerPurple = Color(0xFF5C8FB5);
+  static const Color timerPink = Color(0xFFC8E6D5);
+  static const Color amber = Color(0xFFC9A14A);
 }
 
 class AppConstants {
+  // Swap these two IDs with live AdMob IDs after store approval.
+  // Manifest app ID lives in .github/workflows/build_android.yml
   static const String androidBannerTestAdUnitId =
       'ca-app-pub-3940256099942544/6300978111';
 
-  static const List<SwordMilestone> swordMilestones = [
-    SwordMilestone('Wood Sword', 10, Color(0xFFA67C52)),
-    SwordMilestone('Iron Sword', 25, Color(0xFFB8C4CC)),
-    SwordMilestone('Gold Sword', 40, Color(0xFFF4C542)),
-    SwordMilestone('Diamond Sword', 75, Color(0xFF4BE8E0)),
-    SwordMilestone('Netherite Sword', 120, Color(0xFF9B72FF)),
+  static const List<String> focusMusicTracks = [
+    'Silent Mode',
+    'Brown Noise',
+    'Soft Rain',
+    'Deep Focus Drone',
+    'Library Ambience',
   ];
 
-  static const List<String> focusMusicTracks = [
-    'Lo-Fi Rain Study',
-    'Deep Brown Noise',
-    '40Hz Alpha Waves',
-    'Midnight Library',
-    'Soft Piano Focus',
-    'Silent Mode',
+  static const List<String> commonDistractingPackages = [
+    'com.instagram.android',
+    'com.google.android.youtube',
+    'com.zhiliaoapp.musically',
+    'com.snapchat.android',
+    'com.twitter.android',
+    'com.reddit.frontpage',
+    'com.facebook.katana',
+    'com.netflix.mediaclient',
+    'com.supercell.clashroyale',
+    'com.dts.freefireth',
+    'com.pubg.imobile',
   ];
 }
