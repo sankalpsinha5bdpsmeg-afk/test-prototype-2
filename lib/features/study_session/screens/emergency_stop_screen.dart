@@ -1,9 +1,9 @@
-import 'dart:async';
-import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/services/app_state.dart';
+import 'package:riodart/services/auth_service.dart';
 
 class EmergencyStopScreen extends StatefulWidget {
   const EmergencyStopScreen({super.key});
@@ -13,183 +13,244 @@ class EmergencyStopScreen extends StatefulWidget {
 }
 
 class _EmergencyStopScreenState extends State<EmergencyStopScreen> {
-  int _adCountdown = 5;
-  bool _adCompleted = false;
-  Timer? _timer;
-  late final String _parentUnlockCode;
-  final TextEditingController _codeController = TextEditingController();
-  String? _errorMsg;
+  final _codeCtrl = TextEditingController();
+  final _parentCtrl = TextEditingController();
+  late String _approvalCode;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    final rng = Random();
-    _parentUnlockCode =
-        'RIO-${100000 + rng.nextInt(899999)}'; // Unique session token
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_adCountdown > 1) {
-        setState(() => _adCountdown--);
-      } else {
-        t.cancel();
-        setState(() => _adCountdown = 0);
-      }
-    });
+    _approvalCode = AuthService.generateSixDigitCode();
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _codeController.dispose();
+    _codeCtrl.dispose();
+    _parentCtrl.dispose();
     super.dispose();
-  }
-
-  void _verifyParentUnlock(AppState state) {
-    if (_codeController.text.trim().toUpperCase() == _parentUnlockCode) {
-      state.completeEmergencyStop();
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Session unlocked by parent verification.'),
-        ),
-      );
-    } else {
-      setState(() => _errorMsg = 'Invalid code. Scan the QR on a parent device.');
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
+    final parentEmail = state.account.parentEmail.trim();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final qrData =
+        'riodart://emergency-stop?parent=$parentEmail&student=${Uri.encodeComponent(state.account.name)}&code=$_approvalCode';
 
-    if (!_adCompleted) {
-      // Step 1: 5-second skippable ad before Emergency Stop QR screen
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Emergency Stop — Free Mode'),
-          automaticallyImplyLeading: false,
-        ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
+    return Scaffold(
+      appBar: AppBar(title: const Text('Emergency Stop')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.coral.withAlpha(20),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.coral.withAlpha(100)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.shield_outlined,
+                        color: AppColors.coral, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Parent Approval Required',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            parentEmail.isNotEmpty
+                                ? 'Registered parent email: $parentEmail'
+                                : 'It Will Be Used For Emergency Stop',
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              if (parentEmail.isEmpty) ...[
                 Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(28),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurface : AppColors.lightCard,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: AppColors.coral.withAlpha(110)),
+                    color: surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: border),
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.ondemand_video_rounded,
-                        size: 56,
-                        color: AppColors.coral,
-                      ),
-                      const SizedBox(height: 14),
                       const Text(
-                        'Sponsored Ad Break',
+                        'Register Parent\'s Email First',
                         style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                            fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'It Will Be Used For Emergency Stop',
+                        style: TextStyle(fontSize: 12.5, color: muted),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _parentCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: 'Parent\'s email',
+                          errorText: _error,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'In Free Mode, watch this short ad before requesting a parent emergency unlock.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 22),
-                      FilledButton(
-                        onPressed: _adCountdown == 0
-                            ? () => setState(() => _adCompleted = true)
-                            : null,
-                        child: Text(
-                          _adCountdown > 0
-                              ? 'Skip Ad in ${_adCountdown}s'
-                              : 'Skip Ad & Continue',
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: FilledButton(
+                          onPressed: () async {
+                            final em = _parentCtrl.text.trim();
+                            if (!AuthService.isValidEmail(em)) {
+                              setState(() =>
+                                  _error = 'Enter a valid email address.');
+                              return;
+                            }
+                            setState(() => _error = null);
+                            await state.updateParentEmail(em);
+                          },
+                          child: const Text('Save Parent Email'),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Return to Study Session'),
+              ] else ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: border),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: QrImageView(
+                          data: qrData,
+                          version: QrVersions.auto,
+                          size: 168,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Ask your parent to scan or enter the approval code',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12.5, color: muted),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color:
+                              isDark ? AppColors.darkCard : AppColors.lightCard,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Local verification mode (backend email hook pending) · Code: $_approvalCode',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _codeCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 7,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '6-digit parent approval code',
+                    errorText: _error,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.coral,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      if (_codeCtrl.text.trim() != _approvalCode) {
+                        setState(() => _error = 'Invalid approval code.');
+                        return;
+                      }
+                      state.completeEmergencyStop();
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text(
+                      'Confirm Emergency Stop',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _approvalCode = AuthService.generateSixDigitCode();
+                      _codeCtrl.clear();
+                      _error = null;
+                    }),
+                    child: const Text('Generate New Code'),
+                  ),
                 ),
               ],
-            ),
+            ],
           ),
-        ),
-      );
-    }
-
-    // Step 2: Unique QR Code & Parent Override Verification
-    return Scaffold(
-      appBar: AppBar(title: const Text('Parent Verification Required')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            const Text(
-              'Have a parent scan this unique QR code to stop your active study session.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: QrImageView(
-                data: 'riodart://parent-unlock?token=$_parentUnlockCode',
-                version: QrVersions.auto,
-                size: 210,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 14),
-            SelectableText(
-              'Verification Token: $_parentUnlockCode',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.1,
-              ),
-            ),
-            const SizedBox(height: 22),
-            TextField(
-              controller: _codeController,
-              decoration: InputDecoration(
-                labelText: 'Parent Override Code',
-                hintText: 'Enter code from parent scan',
-                errorText: _errorMsg,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.coral,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: () => _verifyParentUnlock(state),
-                icon: const Icon(Icons.lock_open_rounded),
-                label: const Text('Confirm Parent Stop'),
-              ),
-            ),
-          ],
         ),
       ),
     );
