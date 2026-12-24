@@ -644,3 +644,4 @@ class _StatMiniCard extends StatelessWidget {
     );
   }
 }
+
