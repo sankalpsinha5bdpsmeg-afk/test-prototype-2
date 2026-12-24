@@ -17,72 +17,71 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? const Color(0xFF142733) : AppColors.lightSurface;
-    final stripBg = isDark ? const Color(0xFF0E1D27) : const Color(0xFFEAF0EE);
-    final activeBg = isDark ? const Color(0xFFC2EBD2) : AppColors.lightTeal;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final stripBg = isDark ? AppColors.darkBg : AppColors.lightCard;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final activeBg = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final activeText = isDark ? AppColors.darkBg : Colors.white;
-    final mutedText =
+    final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final days = state.weeklyStats;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: (isDark ? Colors.white : Colors.black).withAlpha(14),
-        ),
+        color: surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Shaded 7-day calendar strip with color depth
+          // Deeper shaded 7-day strip
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               color: stripBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: (isDark ? Colors.white : Colors.black).withAlpha(12),
-              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: border),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(days.length, (index) {
-                final day = days[index];
-                final isSelected = index == state.selectedDayIndex;
+              children: List.generate(days.length, (i) {
+                final day = days[i];
+                final isSelected = i == state.selectedDayIndex;
                 return Expanded(
                   child: GestureDetector(
-                    onTap: () => state.selectDay(index),
+                    onTap: () => state.selectDay(i),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
+                      duration: const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
                       decoration: BoxDecoration(
                         color: isSelected
                             ? activeBg
                             : (isDark
-                                ? const Color(0xFF132531).withAlpha(140)
-                                : Colors.white.withAlpha(140)),
-                        borderRadius: BorderRadius.circular(11),
+                                ? AppColors.darkCard.withAlpha(110)
+                                : Colors.white.withAlpha(160)),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(
                         children: [
                           Text(
                             '${day.dayNumber}',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: isSelected ? activeText : mutedText,
+                              color: isSelected ? activeText : muted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
                             day.dayLetter,
                             style: TextStyle(
-                              fontSize: 16.5,
+                              fontSize: 15.5,
                               fontWeight: FontWeight.w800,
                               color: isSelected
                                   ? activeText
@@ -100,16 +99,15 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
             ),
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Segmented Navigation Tabs
+          // Segmented Tabs
           Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: isDark
-                  ? const Color(0xFF0E1D27).withAlpha(200)
-                  : AppColors.lightCard,
-              borderRadius: BorderRadius.circular(14),
+              color: stripBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: border),
             ),
             child: Row(
               children: [
@@ -135,12 +133,11 @@ class _WeeklyOverviewSectionState extends State<WeeklyOverviewSection> {
           const SizedBox(height: 14),
 
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            switchInCurve: Curves.easeOutCubic,
+            duration: const Duration(milliseconds: 210),
             child: _selectedSegment == 0
                 ? const _DailyStatsView(key: ValueKey('daily'))
                 : _selectedSegment == 1
-                    ? const _ImprovementGraphView(key: ValueKey('graph'))
+                    ? const _FocusVsScreenGraphView(key: ValueKey('graph'))
                     : const _LeaderboardPreviewView(key: ValueKey('lb')),
           ),
         ],
@@ -167,19 +164,19 @@ class _SegmentTab extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 170),
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? (isDark ? const Color(0xFF1C3544) : AppColors.lightSurface)
+                ? (isDark ? AppColors.darkCard : AppColors.lightSurface)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(9),
           ),
           alignment: Alignment.center,
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               color: selected
                   ? (isDark ? AppColors.darkMint : AppColors.lightTeal)
@@ -203,8 +200,10 @@ class _DailyStatsView extends StatelessWidget {
     final day = state.selectedDay;
     final showExtra = state.settings.showExtraInfo;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryText = isDark ? AppColors.darkTextPrimary : AppColors.lightNavy;
-    final mutedText =
+    final primaryText =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightNavy;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     return Column(
@@ -214,10 +213,10 @@ class _DailyStatsView extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'Focused: ${state.selectedDayFocusFormatted} • '
+                'Focused: ${state.selectedDayFocusFormatted} · '
                 '${day.completedSessions} sessions',
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: primaryText,
                 ),
@@ -231,59 +230,101 @@ class _DailyStatsView extends StatelessWidget {
                 showExtra
                     ? Icons.visibility_rounded
                     : Icons.visibility_off_rounded,
-                size: 20,
-                color: isDark ? AppColors.darkMint : AppColors.lightTeal,
+                size: 19,
+                color: accent,
               ),
             ),
           ],
         ),
         if (showExtra) ...[
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text(
-                'Screen time: ',
-                style: TextStyle(fontSize: 13.5, color: mutedText),
-              ),
-              Text(
-                '${day.screenHours.toStringAsFixed(1)} hrs',
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.coral,
+          const SizedBox(height: 6),
+          if (state.hasUsagePermission) ...[
+            Row(
+              children: [
+                Text('Screen time (non-focus): ',
+                    style: TextStyle(fontSize: 13, color: muted)),
+                Text(
+                  state.formatHoursCompact(day.nonFocusScreenHours),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.coral,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'Total: ${state.formatHoursCompact(day.totalScreenHours)}',
+                  style: TextStyle(fontSize: 11.5, color: muted),
+                ),
+              ],
+            ),
+          ] else ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: state.requestUsageAccess,
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.amber.withAlpha(20),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.amber.withAlpha(80)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.query_stats_rounded,
+                        size: 16, color: AppColors.amber),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Enable Usage Access to record real screen time',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: primaryText,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'Grant',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
+                  spacing: 8,
                   children: [
                     Text(
-                      state.isLeaderboardActive
-                          ? 'You are in the top ${day.topPercentile}%'
-                          : 'You are in the top --%',
+                      'Streak: ${state.currentStreak}d',
                       style: TextStyle(
-                        fontSize: 13.5,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? AppColors.darkMint : AppColors.lightTeal,
+                        color: accent,
                       ),
                     ),
+                    Text('·', style: TextStyle(color: muted)),
                     GestureDetector(
                       onTap: () =>
                           state.setDestination(AppDestination.leaderboard),
                       child: Text(
-                        'Leaderboard',
+                        'Rankings',
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: isDark
-                              ? const Color(0xFF72C6EF)
-                              : AppColors.lightNavy,
+                          color: accent,
                           decoration: TextDecoration.underline,
                         ),
                       ),
@@ -298,19 +339,20 @@ class _DailyStatsView extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: AppColors.coral.withAlpha(28),
+                    color: AppColors.coral.withAlpha(24),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.coral.withAlpha(100)),
+                    border: Border.all(color: AppColors.coral.withAlpha(90)),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.bolt_rounded, size: 14, color: AppColors.coral),
+                      Icon(Icons.bolt_rounded,
+                          size: 14, color: AppColors.coral),
                       SizedBox(width: 4),
                       Text(
                         'IDNFLS',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           color: AppColors.coral,
                         ),
@@ -327,55 +369,123 @@ class _DailyStatsView extends StatelessWidget {
   }
 }
 
-class _ImprovementGraphView extends StatelessWidget {
-  const _ImprovementGraphView({super.key});
+class _FocusVsScreenGraphView extends StatelessWidget {
+  const _FocusVsScreenGraphView({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final headingColor = isDark ? AppColors.darkMint : AppColors.lightNavy;
-    final mutedText =
+    final headingColor = isDark ? AppColors.darkTextPrimary : AppColors.lightNavy;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final today = state.weeklyStats.last;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          "Last 20 days' performance",
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: headingColor,
-          ),
+        // No eye icon here (per feedback)
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Last 20 days' performance",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: headingColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Screen time = Total screen time − Focus time',
+                    style: TextStyle(fontSize: 11, color: muted),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh usage stats',
+              visualDensity: VisualDensity.compact,
+              onPressed: state.isScreenTimeLoading
+                  ? null
+                  : state.refreshPermissionsAndScreenTime,
+              icon: state.isScreenTimeLoading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(Icons.refresh_rounded, size: 19, color: accent),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
+        if (!state.hasUsagePermission) ...[
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: state.requestUsageAccess,
+            child: Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.amber.withAlpha(18),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.amber.withAlpha(80)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_open_rounded,
+                      size: 15, color: AppColors.amber),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Grant Usage Access to populate the Screen Time line.',
+                      style: TextStyle(fontSize: 11.5, color: headingColor),
+                    ),
+                  ),
+                  Text(
+                    'Grant',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (!state.hasAnyFocusData)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
             decoration: BoxDecoration(
-              color: (isDark ? AppColors.darkBg : AppColors.lightCard)
-                  .withAlpha(150),
-              borderRadius: BorderRadius.circular(14),
+              color: isDark ? AppColors.darkBg : AppColors.lightCard,
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
               children: [
-                Icon(Icons.show_chart_rounded, size: 32, color: mutedText),
+                Icon(Icons.show_chart_rounded, size: 30, color: muted),
                 const SizedBox(height: 8),
                 Text(
-                  'No data yet',
+                  'No data recorded yet',
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: headingColor,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Your smooth performance curve starts automatically once you focus.',
+                  'Start focusing or grant Usage Access to plot real daily data.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: mutedText),
+                  style: TextStyle(fontSize: 11.5, color: muted),
                 ),
               ],
             ),
@@ -386,36 +496,79 @@ class _ImprovementGraphView extends StatelessWidget {
             children: [
               const _LegendDot(color: AppColors.coral, label: 'Screen Time'),
               const SizedBox(width: 18),
-              _LegendDot(
-                color: isDark ? AppColors.darkMint : AppColors.lightTeal,
-                label: 'Focus Time',
-              ),
+              _LegendDot(color: accent, label: 'Focus Time'),
             ],
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 150,
+            height: 160,
             width: double.infinity,
             child: CustomPaint(
               painter: _SmoothCurveChartPainter(
                 points: state.performanceData,
                 isDark: isDark,
+                focusColor: accent,
               ),
             ),
           ),
           const SizedBox(height: 10),
-          Center(
-            child: Text(
-              'Total tracked focus: ${state.formattedTotalStudyTime} across ${state.totalCompletedSessions} sessions.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: mutedText,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _MiniMetric(
+                label: 'Today Focus',
+                value: state.formatHoursCompact(today.focusHours),
+                valueColor: accent,
               ),
-            ),
+              _MiniMetric(
+                label: 'Today Screen',
+                value: state.hasUsagePermission
+                    ? state.formatHoursCompact(today.nonFocusScreenHours)
+                    : '—',
+                valueColor: AppColors.coral,
+              ),
+              _MiniMetric(
+                label: 'Sessions',
+                value: '${state.totalCompletedSessions}',
+                valueColor: headingColor,
+              ),
+            ],
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _MiniMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  const _MiniMetric({
+    required this.label,
+    required this.value,
+    required this.valueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).brightness == Brightness.dark
+        ? AppColors.darkTextSecondary
+        : AppColors.lightTextSecondary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 10.5, color: muted)),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: valueColor,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ],
     );
   }
@@ -442,7 +595,7 @@ class _LegendDot extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 11,
             color: isDark
                 ? AppColors.darkTextSecondary
                 : AppColors.lightTextSecondary,
@@ -456,8 +609,13 @@ class _LegendDot extends StatelessWidget {
 class _SmoothCurveChartPainter extends CustomPainter {
   final List<PerformancePoint> points;
   final bool isDark;
+  final Color focusColor;
 
-  _SmoothCurveChartPainter({required this.points, required this.isDark});
+  _SmoothCurveChartPainter({
+    required this.points,
+    required this.isDark,
+    required this.focusColor,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -472,18 +630,19 @@ class _SmoothCurveChartPainter extends CustomPainter {
         ? 4.0
         : (highest < 0.5 ? 1.0 : (highest * 1.25).ceilToDouble());
 
-    const double leftPad = 26;
+    const double leftPad = 28;
     const double bottomPad = 18;
     final chartW = size.width - leftPad - 6;
     final chartH = size.height - bottomPad - 8;
 
     final gridPaint = Paint()
-      ..color = (isDark ? Colors.white : Colors.black).withAlpha(20)
+      ..color = (isDark ? Colors.white : Colors.black).withAlpha(18)
       ..strokeWidth = 1;
 
     final labelStyle = TextStyle(
       fontSize: 9.5,
       color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
 
     for (int i = 0; i <= 4; i++) {
@@ -491,12 +650,12 @@ class _SmoothCurveChartPainter extends CustomPainter {
       final y = 8 + chartH - (yVal / maxY) * chartH;
       canvas.drawLine(Offset(leftPad, y), Offset(size.width - 4, y), gridPaint);
       final label =
-          yVal % 1 == 0 ? yVal.round().toString() : yVal.toStringAsFixed(1);
+          yVal % 1 == 0 ? '${yVal.round()}h' : '${yVal.toStringAsFixed(1)}h';
       final tp = TextPainter(
         text: TextSpan(text: label, style: labelStyle),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(2, y - tp.height / 2));
+      tp.paint(canvas, Offset(0, y - tp.height / 2));
     }
 
     List<Offset> mapSeries(double Function(PerformancePoint p) getter) {
@@ -517,34 +676,32 @@ class _SmoothCurveChartPainter extends CustomPainter {
         final midX = (p0.dx + p1.dx) / 2;
         strokePath.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
       }
-
       final fillPath = Path.from(strokePath)
         ..lineTo(pts.last.dx, 8 + chartH)
         ..lineTo(pts.first.dx, 8 + chartH)
         ..close();
 
-      final fillPaint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [color.withAlpha(115), color.withAlpha(14)],
-        ).createShader(Rect.fromLTWH(leftPad, 8, chartW, chartH));
-
-      final linePaint = Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round;
-
-      canvas.drawPath(fillPath, fillPaint);
-      canvas.drawPath(strokePath, linePaint);
+      canvas.drawPath(
+        fillPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [color.withAlpha(88), color.withAlpha(8)],
+          ).createShader(Rect.fromLTWH(leftPad, 8, chartW, chartH)),
+      );
+      canvas.drawPath(
+        strokePath,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round,
+      );
     }
 
     drawSmoothArea(mapSeries((p) => p.screenHours), AppColors.coral);
-    drawSmoothArea(
-      mapSeries((p) => p.focusHours),
-      isDark ? AppColors.darkMint : AppColors.lightTeal,
-    );
+    drawSmoothArea(mapSeries((p) => p.focusHours), focusColor);
 
     for (int i = 0; i < points.length; i += 4) {
       final x = leftPad + (chartW / (points.length - 1)) * i;
@@ -557,8 +714,10 @@ class _SmoothCurveChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _SmoothCurveChartPainter oldDelegate) =>
-      oldDelegate.isDark != isDark || oldDelegate.points != points;
+  bool shouldRepaint(covariant _SmoothCurveChartPainter old) =>
+      old.isDark != isDark ||
+      old.points != points ||
+      old.focusColor != focusColor;
 }
 
 class _LeaderboardPreviewView extends StatelessWidget {
@@ -567,6 +726,7 @@ class _LeaderboardPreviewView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
+    final eval = state.swordEvaluation;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
@@ -579,14 +739,13 @@ class _LeaderboardPreviewView extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: accent.withAlpha(18),
+            color: isDark ? AppColors.darkCard : AppColors.lightCard,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: accent.withAlpha(70)),
           ),
           child: Row(
             children: [
-              Icon(Icons.groups_rounded, color: accent),
-              const SizedBox(width: 10),
+              Icon(Icons.groups_outlined, color: accent, size: 24),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -594,15 +753,15 @@ class _LeaderboardPreviewView extends StatelessWidget {
                     Text(
                       'Leaderboard Pending',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                         color: accent,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Activates automatically once more users join RioDart. Tracked: ${state.formattedTotalStudyTime}.',
-                      style: TextStyle(fontSize: 12, color: muted),
+                      'Activates once more students join. Saved: ${state.formattedTotalStudyTime} · ${eval.currentRank.name} · ${eval.totalXp} XP',
+                      style: TextStyle(fontSize: 11.5, color: muted),
                     ),
                   ],
                 ),
@@ -610,13 +769,13 @@ class _LeaderboardPreviewView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             onPressed: () => state.setDestination(AppDestination.leaderboard),
-            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-            label: const Text('Open Leaderboard'),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 15),
+            label: const Text('Open Rankings'),
           ),
         ),
       ],
