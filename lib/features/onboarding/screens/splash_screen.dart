@@ -14,160 +14,143 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _ringAnim;
-  late final Animation<double> _dartAnim;
-  late final Animation<double> _impactPulse;
-  late final Animation<double> _wordmarkOpacity;
-  bool _navigated = false;
+  late final AnimationController _ctrl;
+  late final Animation<double> _rings;
+  late final Animation<double> _dart;
+  late final Animation<double> _guide;
+  late final Animation<double> _settle;
+  late final Animation<double> _textFade;
+  late final Animation<Offset> _textSlide;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+    _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1750),
+      duration: const Duration(milliseconds: 1380),
     );
 
-    _ringAnim = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.0, 0.36, curve: Curves.easeOutCubic),
+    _rings = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.0, 0.42, curve: Curves.easeOutQuart),
     );
-
-    _dartAnim = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.30, 0.62, curve: Curves.easeInExpo),
+    _guide = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 35),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.0), weight: 65),
+    ]).animate(CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.24, 0.62),
+    ));
+    _dart = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.32, 0.56, curve: Curves.easeInCubic),
     );
-
-    _impactPulse = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.08), weight: 45),
-      TweenSequenceItem(tween: Tween(begin: 1.08, end: 1.0), weight: 55),
-    ]).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.60, 0.78, curve: Curves.easeOut),
-      ),
+    _settle = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.96), weight: 30),
+      TweenSequenceItem(tween: Tween(begin: 0.96, end: 1.0), weight: 70),
+    ]).animate(CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.55, 0.72, curve: Curves.easeOut),
+    ));
+    _textFade = CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.60, 0.90, curve: Curves.easeOut),
     );
+    _textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.14),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _ctrl,
+      curve: const Interval(0.60, 0.90, curve: Curves.easeOutCubic),
+    ));
 
-    _wordmarkOpacity = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.66, 0.92, curve: Curves.easeOut),
-    );
-
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _finishSplash();
-      }
+    _ctrl.addStatusListener((s) {
+      if (s == AnimationStatus.completed) _proceed();
     });
-
-    _controller.forward();
+    _ctrl.forward();
   }
 
-  Future<void> _finishSplash() async {
-    if (_navigated || !mounted) return;
-    _navigated = true;
-
+  Future<void> _proceed() async {
+    if (_done || !mounted) return;
+    _done = true;
     final state = AppStateScope.of(context);
     await state.initializedFuture;
     await Future<void>.delayed(const Duration(milliseconds: 220));
     if (!mounted) return;
 
-    final Widget target = state.hasCompletedOnboarding
+    final Widget dest = state.hasCompletedOnboarding
         ? const DashboardShellScreen()
         : const OnboardingScreen();
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (_, __, ___) => target,
-        transitionsBuilder: (_, animation, __, child) =>
-            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 340),
+        pageBuilder: (_, __, ___) => dest,
+        transitionsBuilder: (_, a, __, child) =>
+            FadeTransition(opacity: a, child: child),
       ),
     );
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppColors.darkBg : AppColors.lightBg;
-    final subColor =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
       body: Center(
         child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final showRipple =
-                _controller.value >= 0.60 && _controller.value <= 0.88;
-            final rippleProgress = showRipple
-                ? ((_controller.value - 0.60) / 0.28).clamp(0.0, 1.0)
-                : 0.0;
-
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (showRipple)
-                      Container(
-                        width: 112 + (rippleProgress * 64),
-                        height: 112 + (rippleProgress * 64),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.coral.withAlpha(
-                              ((1.0 - rippleProgress) * 140).round(),
-                            ),
-                            width: 2.5,
-                          ),
-                        ),
-                      ),
-                    Transform.scale(
-                      scale: _impactPulse.value,
-                      child: SizedBox(
-                        width: 112,
-                        height: 112,
-                        child: CustomPaint(
-                          painter: RiodartLogoPainter(
-                            isDark: isDark,
-                            ringProgress: _ringAnim.value,
-                            dartProgress: _dartAnim.value,
-                          ),
-                        ),
-                      ),
+          animation: _ctrl,
+          builder: (_, __) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Transform.scale(
+                scale: _settle.value,
+                child: SizedBox(
+                  width: 84,
+                  height: 84,
+                  child: CustomPaint(
+                    painter: RiodartLogoPainter(
+                      isDark: isDark,
+                      ringProgress: _rings.value,
+                      dartProgress: _dart.value,
+                      guideOpacity: _guide.value,
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 22),
-                Opacity(
-                  opacity: _wordmarkOpacity.value,
+              ),
+              const SizedBox(height: 18),
+              SlideTransition(
+                position: _textSlide,
+                child: Opacity(
+                  opacity: _textFade.value,
                   child: Column(
                     children: [
-                      const RiodartWordmark(fontSize: 28),
+                      const RiodartWordmark(fontSize: 25),
                       const SizedBox(height: 6),
                       Text(
-                        'Study with a plan.',
+                        'DISCIPLINE INSTRUMENT',
                         style: TextStyle(
-                          fontSize: 13.5,
-                          color: subColor,
-                          letterSpacing: 0.2,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.8,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.lightTextSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
         ),
       ),
     );
