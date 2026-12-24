@@ -43,7 +43,7 @@ jobs:
             mv lib/main.dart.bak lib/main.dart
           fi
 
-      - name: Configure Manifest, Native Bridge, Release Settings & Icon
+      - name: Configure Manifest, Native Bridge, Blocker Service, Release Settings & Icon
         run: |
           python3 - << 'PYEOF'
           import glob
@@ -71,12 +71,31 @@ jobs:
               '            <action android:name="android.intent.action.MAIN"/>\n'
               '            <category android:name="android.intent.category.LAUNCHER"/>\n'
               '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.MAIN"/>\n'
+              '            <category android:name="android.intent.category.HOME"/>\n'
+              '        </intent>\n'
               '    </queries>\n'
           )
           if "PACKAGE_USAGE_STATS" not in content:
               content = content.replace("<application", perms + "    <application", 1)
+          elif "CATEGORY_HOME" not in content:
+              home_q = (
+                  '        <intent>\n'
+                  '            <action android:name="android.intent.action.MAIN"/>\n'
+                  '            <category android:name="android.intent.category.HOME"/>\n'
+                  '        </intent>\n'
+              )
+              if "</queries>" in content:
+                  content = content.replace("</queries>", home_q + "    </queries>", 1)
+              else:
+                  content = content.replace(
+                      "<application",
+                      "    <queries>\n" + home_q + "    </queries>\n    <application",
+                      1,
+                  )
 
-          services = (
+          base_meta_and_services = (
               '        <meta-data\n'
               '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
               '            android:value="ca-app-pub-3940256099942544~3347511713"/>\n'
@@ -96,26 +115,86 @@ jobs:
               '            android:name=".RiodartOverlayService"\n'
               '            android:enabled="true"\n'
               '            android:exported="false"/>\n'
-              '    </application>'
           )
+          blocker_service_xml = (
+              '        <service\n'
+              '            android:name=".RiodartBlockerService"\n'
+              '            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"\n'
+              '            android:exported="false"\n'
+              '            android:label="RioDart App Blocker">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.accessibilityservice.AccessibilityService"/>\n'
+              '            </intent-filter>\n'
+              '            <meta-data\n'
+              '                android:name="android.accessibilityservice"\n'
+              '                android:resource="@xml/riodart_blocker_config"/>\n'
+              '        </service>\n'
+          )
+
           if "RiodartTimerService" not in content:
-              if "com.google.android.gms.ads.APPLICATION_ID" in content:
-                  content = re.sub(
-                      r'\s*<meta-data[^>]*com\.google\.android\.gms\.ads\.APPLICATION_ID[^>]*/>',
-                      '',
-                      content,
-                  )
-                  content = re.sub(
-                      r'\s*<meta-data[^>]*io\.flutter\.embedding\.android\.EnableImpeller[^>]*/>',
-                      '',
-                      content,
-                  )
-              content = content.replace("</application>", services, 1)
+              content = re.sub(
+                  r'\s*<meta-data[^>]*com\.google\.android\.gms\.ads\.APPLICATION_ID[^>]*/>',
+                  '',
+                  content,
+              )
+              content = re.sub(
+                  r'\s*<meta-data[^>]*io\.flutter\.embedding\.android\.EnableImpeller[^>]*/>',
+                  '',
+                  content,
+              )
+              content = content.replace(
+                  "</application>",
+                  base_meta_and_services + "    </application>",
+                  1,
+              )
+
+          if "RiodartBlockerService" not in content:
+              content = content.replace(
+                  "</application>",
+                  blocker_service_xml + "    </application>",
+                  1,
+              )
 
           with open(manifest_path, "w") as f:
               f.write(content)
 
-          # 2. Keep R8 from stripping AdMob/WebView classes
+          # 2. Accessibility config XML & string description
+          xml_path = "android/app/src/main/res/xml/riodart_blocker_config.xml"
+          os.makedirs(os.path.dirname(xml_path), exist_ok=True)
+          with open(xml_path, "w") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"\n'
+                  '    android:accessibilityEventTypes="typeWindowStateChanged"\n'
+                  '    android:accessibilityFeedbackType="feedbackGeneric"\n'
+                  '    android:accessibilityFlags="flagDefault"\n'
+                  '    android:canRetrieveWindowContent="false"\n'
+                  '    android:notificationTimeout="100"\n'
+                  '    android:description="@string/blocker_accessibility_desc" />\n'
+              )
+
+          strings_path = "android/app/src/main/res/values/strings.xml"
+          os.makedirs(os.path.dirname(strings_path), exist_ok=True)
+          desc_line = (
+              '    <string name="blocker_accessibility_desc">'
+              'Detects and blocks selected distracting apps while a RioDart focus session is active.'
+              '</string>\n'
+          )
+          if os.path.exists(strings_path):
+              with open(strings_path, "r") as f:
+                  sc = f.read()
+              if "blocker_accessibility_desc" not in sc:
+                  sc = sc.replace("</resources>", desc_line + "</resources>", 1)
+                  with open(strings_path, "w") as f:
+                      f.write(sc)
+          else:
+              with open(strings_path, "w") as f:
+                  f.write(
+                      '<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<resources>\n' + desc_line + '</resources>\n'
+                  )
+
+          # 3. Keep R8 from stripping AdMob/WebView classes
           gradle_kts = "android/app/build.gradle.kts"
           if os.path.exists(gradle_kts):
               with open(gradle_kts, "r") as f:
@@ -129,7 +208,7 @@ jobs:
                   with open(gradle_kts, "w") as f:
                       f.write(g)
 
-          # 3. Native Kotlin Bridge (MainActivity + TimerService + OverlayService)
+          # 4. Native Kotlin Bridge (MainActivity + TimerService + OverlayService + BlockerService)
           main_matches = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True)
           if main_matches:
               main_kt = main_matches[0]
@@ -203,8 +282,7 @@ jobs:
                   "            } else {\n"
                   "                startForeground(NOTIF_ID, notif)\n"
                   "            }\n"
-                  "        } catch (_: Exception) {\n"
-                  "        }\n"
+                  "        } catch (_: Exception) {}\n"
                   "        return START_REDELIVER_INTENT\n"
                   "    }\n\n"
                   "    private fun stopForegroundCompat() {\n"
@@ -214,8 +292,7 @@ jobs:
                   "            } else {\n"
                   "                @Suppress(\"DEPRECATION\") stopForeground(true)\n"
                   "            }\n"
-                  "        } catch (_: Exception) {\n"
-                  "        }\n"
+                  "        } catch (_: Exception) {}\n"
                   "    }\n\n"
                   "    private fun ensureChannel() {\n"
                   "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n"
@@ -367,8 +444,7 @@ jobs:
                   "            wm?.addView(tv, lp)\n"
                   "            pillView = tv\n"
                   "            params = lp\n"
-                  "        } catch (_: Exception) {\n"
-                  "        }\n"
+                  "        } catch (_: Exception) {}\n"
                   "    }\n\n"
                   "    private fun updateText() {\n"
                   "        val remSec = ((endEpochMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)\n"
@@ -395,6 +471,126 @@ jobs:
                   "}\n"
               )
 
+              blocker_service_kt = (
+                  "package " + pkg + "\n\n"
+                  "import android.accessibilityservice.AccessibilityService\n"
+                  "import android.content.ComponentName\n"
+                  "import android.content.Context\n"
+                  "import android.content.Intent\n"
+                  "import android.os.Handler\n"
+                  "import android.os.Looper\n"
+                  "import android.provider.Settings\n"
+                  "import android.text.TextUtils\n"
+                  "import android.view.accessibility.AccessibilityEvent\n"
+                  "import android.widget.Toast\n\n"
+                  "class RiodartBlockerService : AccessibilityService() {\n"
+                  "    companion object {\n"
+                  "        const val PREFS_NAME = \"riodart_blocker_prefs\"\n"
+                  "        const val KEY_BLOCKED = \"blocked_packages\"\n"
+                  "        const val KEY_BLOCKING = \"blocking_enabled\"\n"
+                  "        const val KEY_LAST_PKG = \"last_fg_package\"\n"
+                  "        const val KEY_LAST_TIME = \"last_fg_time\"\n\n"
+                  "        fun getBlockedPackages(ctx: Context): List<String> {\n"
+                  "            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "            val saved = prefs.getStringSet(KEY_BLOCKED, emptySet()) ?: emptySet()\n"
+                  "            return ArrayList(saved).sorted()\n"
+                  "        }\n\n"
+                  "        fun setBlockedPackages(ctx: Context, pkgs: List<String>) {\n"
+                  "            val clean = HashSet(pkgs.map { it.trim() }.filter { it.isNotEmpty() })\n"
+                  "            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "                .edit()\n"
+                  "                .putStringSet(KEY_BLOCKED, clean)\n"
+                  "                .apply()\n"
+                  "        }\n\n"
+                  "        fun isBlockingEnabled(ctx: Context): Boolean {\n"
+                  "            return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "                .getBoolean(KEY_BLOCKING, false)\n"
+                  "        }\n\n"
+                  "        fun setBlockingEnabled(ctx: Context, enabled: Boolean) {\n"
+                  "            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "                .edit()\n"
+                  "                .putBoolean(KEY_BLOCKING, enabled)\n"
+                  "                .apply()\n"
+                  "        }\n\n"
+                  "        fun getLastForeground(ctx: Context): Map<String, Any?> {\n"
+                  "            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "            return hashMapOf(\n"
+                  "                \"package\" to prefs.getString(KEY_LAST_PKG, null),\n"
+                  "                \"time\" to prefs.getLong(KEY_LAST_TIME, 0L)\n"
+                  "            )\n"
+                  "        }\n\n"
+                  "        fun isAccessibilityEnabled(ctx: Context): Boolean {\n"
+                  "            val accOn = try {\n"
+                  "                Settings.Secure.getInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED) == 1\n"
+                  "            } catch (_: Exception) { false }\n"
+                  "            if (!accOn) return false\n"
+                  "            val comp = ComponentName(ctx, RiodartBlockerService::class.java)\n"
+                  "            val full = comp.flattenToString()\n"
+                  "            val short = comp.flattenToShortString()\n"
+                  "            val enabled = Settings.Secure.getString(\n"
+                  "                ctx.contentResolver,\n"
+                  "                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES\n"
+                  "            ) ?: return false\n"
+                  "            val splitter = TextUtils.SimpleStringSplitter(':')\n"
+                  "            splitter.setString(enabled)\n"
+                  "            while (splitter.hasNext()) {\n"
+                  "                val item = splitter.next()\n"
+                  "                if (item.equals(full, ignoreCase = true) || item.equals(short, ignoreCase = true)) {\n"
+                  "                    return true\n"
+                  "                }\n"
+                  "            }\n"
+                  "            return false\n"
+                  "        }\n"
+                  "    }\n\n"
+                  "    private val mainHandler = Handler(Looper.getMainLooper())\n"
+                  "    private var lastBouncePkg = \"\"\n"
+                  "    private var lastBounceMs = 0L\n\n"
+                  "    override fun onAccessibilityEvent(event: AccessibilityEvent?) {\n"
+                  "        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return\n"
+                  "        val fgPkg = event.packageName?.toString() ?: return\n"
+                  "        if (fgPkg == \"android\" || fgPkg == \"com.android.systemui\") return\n\n"
+                  "        val now = System.currentTimeMillis()\n"
+                  "        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n"
+                  "        prefs.edit()\n"
+                  "            .putString(KEY_LAST_PKG, fgPkg)\n"
+                  "            .putLong(KEY_LAST_TIME, now)\n"
+                  "            .apply()\n\n"
+                  "        if (!prefs.getBoolean(KEY_BLOCKING, false)) return\n"
+                  "        if (fgPkg == packageName || fgPkg == \"com.android.settings\" || isDefaultLauncher(fgPkg)) return\n\n"
+                  "        val blocked = prefs.getStringSet(KEY_BLOCKED, emptySet()) ?: emptySet()\n"
+                  "        if (!blocked.contains(fgPkg)) return\n\n"
+                  "        if (fgPkg == lastBouncePkg && (now - lastBounceMs) < 900L) return\n"
+                  "        lastBouncePkg = fgPkg\n"
+                  "        lastBounceMs = now\n\n"
+                  "        performGlobalAction(GLOBAL_ACTION_HOME)\n"
+                  "        mainHandler.post {\n"
+                  "            try {\n"
+                  "                Toast.makeText(\n"
+                  "                    applicationContext,\n"
+                  "                    \"Blocked by RioDart — stay focused!\",\n"
+                  "                    Toast.LENGTH_SHORT\n"
+                  "                ).show()\n"
+                  "            } catch (_: Exception) {}\n"
+                  "        }\n"
+                  "        mainHandler.postDelayed({\n"
+                  "            try {\n"
+                  "                val launch = packageManager.getLaunchIntentForPackage(packageName)\n"
+                  "                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)\n"
+                  "                if (launch != null) startActivity(launch)\n"
+                  "            } catch (_: Exception) {}\n"
+                  "        }, 120L)\n"
+                  "    }\n\n"
+                  "    override fun onInterrupt() {}\n\n"
+                  "    private fun isDefaultLauncher(pkg: String): Boolean {\n"
+                  "        return try {\n"
+                  "            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)\n"
+                  "            val ri = packageManager.resolveActivity(home, 0)\n"
+                  "            ri?.activityInfo?.packageName == pkg\n"
+                  "        } catch (_: Exception) { false }\n"
+                  "    }\n"
+                  "}\n"
+              )
+
               main_activity_kt = (
                   "package " + pkg + "\n\n"
                   "import android.Manifest\n"
@@ -416,9 +612,35 @@ jobs:
                   "import kotlin.math.max\n"
                   "import kotlin.math.min\n\n"
                   "class MainActivity : FlutterActivity() {\n"
-                  "    private val channelName = \"com.riodart/native\"\n\n"
+                  "    private val channelName = \"com.riodart/native\"\n"
+                  "    private val blockerChannelName = \"com.darkvoyagerlabs.riodart/blocker\"\n\n"
                   "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
-                  "        super.configureFlutterEngine(flutterEngine)\n"
+                  "        super.configureFlutterEngine(flutterEngine)\n\n"
+                  "        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, blockerChannelName)\n"
+                  "            .setMethodCallHandler { call, result ->\n"
+                  "                when (call.method) {\n"
+                  "                    \"ping\" -> result.success(\"pong\")\n"
+                  "                    \"getBlockedPackages\" -> result.success(RiodartBlockerService.getBlockedPackages(this))\n"
+                  "                    \"setBlockedPackages\" -> {\n"
+                  "                        val raw = call.argument<List<*>>(\"packages\") ?: emptyList<Any>()\n"
+                  "                        RiodartBlockerService.setBlockedPackages(this, raw.filterIsInstance<String>())\n"
+                  "                        result.success(null)\n"
+                  "                    }\n"
+                  "                    \"isAccessibilityEnabled\" -> result.success(RiodartBlockerService.isAccessibilityEnabled(this))\n"
+                  "                    \"openAccessibilitySettings\" -> {\n"
+                  "                        openSettingsSafe(Settings.ACTION_ACCESSIBILITY_SETTINGS, false)\n"
+                  "                        result.success(null)\n"
+                  "                    }\n"
+                  "                    \"getLastForeground\" -> result.success(RiodartBlockerService.getLastForeground(this))\n"
+                  "                    \"isBlockingEnabled\" -> result.success(RiodartBlockerService.isBlockingEnabled(this))\n"
+                  "                    \"setBlockingEnabled\" -> {\n"
+                  "                        val enabled = call.argument<Boolean>(\"enabled\") ?: false\n"
+                  "                        RiodartBlockerService.setBlockingEnabled(this, enabled)\n"
+                  "                        result.success(null)\n"
+                  "                    }\n"
+                  "                    else -> result.notImplemented()\n"
+                  "                }\n"
+                  "            }\n\n"
                   "        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)\n"
                   "            .setMethodCallHandler { call, result ->\n"
                   "                when (call.method) {\n"
@@ -640,10 +862,12 @@ jobs:
                   f.write(timer_service_kt)
               with open(os.path.join(kt_dir, "RiodartOverlayService.kt"), "w") as f:
                   f.write(overlay_service_kt)
+              with open(os.path.join(kt_dir, "RiodartBlockerService.kt"), "w") as f:
+                  f.write(blocker_service_kt)
               with open(main_kt, "w") as f:
                   f.write(main_activity_kt)
 
-          # 4. App Launcher Icon (uses logo_dark.png or generates clean RioDart emblem)
+          # 5. App Launcher Icon (ignores sword_* files)
           def render_riodart_logo(dark=True):
               sz = 512
               bg = (9, 17, 22, 255) if dark else (245, 246, 243, 255)
