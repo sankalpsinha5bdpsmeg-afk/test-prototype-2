@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/features/study_session/screens/emergency_stop_screen.dart';
@@ -32,11 +31,15 @@ class _MiniFloatingTimerPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomSafe = MediaQuery.of(context).padding.bottom;
+    final accent = state.currentSegment.isBreak
+        ? AppColors.coral
+        : (isDark ? AppColors.darkMint : AppColors.lightTeal);
 
     return Align(
       alignment: Alignment.bottomRight,
       child: Padding(
-        padding: const EdgeInsets.only(right: 16, bottom: 14),
+        padding: EdgeInsets.only(right: 16, bottom: 92 + bottomSafe),
         child: GestureDetector(
           onTap: () => state.setOverlayMode(TimerOverlayMode.card),
           onVerticalDragEnd: (details) {
@@ -44,47 +47,59 @@ class _MiniFloatingTimerPill extends StatelessWidget {
               state.setOverlayMode(TimerOverlayMode.card);
             }
           },
-          child: CustomPaint(
-            painter: _PillGradientProgressPainter(progress: state.timerProgress),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF132633) : AppColors.lightSurface,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(95),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: state.isTimerRunning
+                    ? accent.withAlpha(170)
+                    : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                width: 1.2,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    state.formattedTimer,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: isDark ? AppColors.darkMint : AppColors.lightNavy,
-                    ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(isDark ? 110 : 32),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: state.isTimerRunning ? accent : AppColors.darkTextSecondary,
                   ),
-                  const SizedBox(width: 10),
-                  GestureDetector(
-                    onTap: state.toggleFocusMusic,
-                    onLongPress: () => _showMusicPicker(context, state),
-                    child: Icon(
-                      state.isFocusMusicPlaying
-                          ? Icons.headphones_rounded
-                          : Icons.headset_off_rounded,
-                      size: 19,
-                      color: isDark ? AppColors.darkMint : AppColors.lightTeal,
-                    ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  state.formattedTimer,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: isDark ? AppColors.darkTextPrimary : AppColors.lightNavy,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: state.toggleFocusMusic,
+                  onLongPress: () => _showMusicPicker(context, state),
+                  child: Icon(
+                    state.isFocusMusicPlaying
+                        ? Icons.headphones_rounded
+                        : Icons.headset_off_rounded,
+                    size: 16,
+                    color: accent,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -93,50 +108,6 @@ class _MiniFloatingTimerPill extends StatelessWidget {
   }
 }
 
-class _PillGradientProgressPainter extends CustomPainter {
-  final double progress;
-
-  _PillGradientProgressPainter({required this.progress});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(999));
-
-    final bgPaint = Paint()
-      ..color = Colors.white.withAlpha(32)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    canvas.drawRRect(rrect, bgPaint);
-
-    if (progress <= 0) return;
-
-    final path = Path()..addRRect(rrect);
-    final metrics = path.computeMetrics().toList();
-    if (metrics.isEmpty) return;
-
-    final metric = metrics.first;
-    final extracted = metric.extractPath(0, metric.length * progress);
-
-    final fgPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [AppColors.timerPurple, AppColors.timerPink, AppColors.darkMint],
-      ).createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.2
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawPath(extracted, fgPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _PillGradientProgressPainter oldDelegate) =>
-      oldDelegate.progress != progress;
-}
-
-/// Smoothly draggable floating 3D Pomodoro Dialog (half-screen default -> full-screen -> mini pill)
 class _SmoothFloatingPomodoroDialog extends StatefulWidget {
   final bool isFullScreen;
 
@@ -163,17 +134,23 @@ class _SmoothFloatingPomodoroDialogState
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bodyH = MediaQuery.of(context).size.height - 140;
-    final halfH = (bodyH * 0.54).clamp(355.0, 470.0);
-    final fullH = (bodyH * 0.94).clamp(520.0, bodyH);
+    final mq = MediaQuery.of(context);
+    final bodyH = math.max(
+      260.0,
+      mq.size.height - mq.viewInsets.bottom - mq.padding.top - 108,
+    );
+    final fullH = math.max(250.0, bodyH * 0.94);
+    final halfH = (bodyH * 0.56).clamp(240.0, fullH);
 
     final double targetHeight =
         _liveHeight ?? (widget.isFullScreen ? fullH : halfH);
     final double effectiveHeight = targetHeight.clamp(220.0, fullH);
 
-    final secondaryBtnBg =
-        isDark ? const Color(0xFF1D3544) : const Color(0xFFE3ECEA);
-    final secondaryBtnFg = isDark ? AppColors.darkMint : AppColors.lightNavy;
+    final secondaryBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final secondaryFg = isDark ? AppColors.darkMint : AppColors.lightNavy;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     final startClock = state.sessionStartTime ?? DateTime.now();
     final endClock = startClock.add(
@@ -182,13 +159,13 @@ class _SmoothFloatingPomodoroDialogState
 
     return Stack(
       children: [
-        // Subtle dim scrim behind dialog; tapping outside smoothly collapses to pill
+        // Scrim behind modal dialog — tap outside collapses to mini pill
         Positioned.fill(
           child: GestureDetector(
             onTap: () => state.setOverlayMode(TimerOverlayMode.pill),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              color: Colors.black.withAlpha(widget.isFullScreen ? 110 : 65),
+              duration: const Duration(milliseconds: 220),
+              color: Colors.black.withAlpha(widget.isFullScreen ? 125 : 75),
             ),
           ),
         ),
@@ -196,36 +173,32 @@ class _SmoothFloatingPomodoroDialogState
           alignment: Alignment.bottomCenter,
           child: AnimatedContainer(
             duration:
-                _isDragging ? Duration.zero : const Duration(milliseconds: 280),
+                _isDragging ? Duration.zero : const Duration(milliseconds: 260),
             curve: Curves.easeOutCubic,
             height: effectiveHeight,
-            margin: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            margin: EdgeInsets.fromLTRB(10, 0, 10, 10 + mq.padding.bottom),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0E1F29) : AppColors.lightSurface,
-              borderRadius: BorderRadius.circular(28),
+              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: (isDark ? AppColors.darkMint : AppColors.lightTeal)
-                    .withAlpha(185),
-                width: 1.6,
+                color: state.currentSegment.isBreak
+                    ? AppColors.coral.withAlpha(150)
+                    : (isDark ? AppColors.darkMint : AppColors.lightTeal)
+                        .withAlpha(120),
+                width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withAlpha(isDark ? 165 : 65),
-                  blurRadius: 30,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 14),
-                ),
-                BoxShadow(
-                  color: AppColors.timerPurple.withAlpha(32),
-                  blurRadius: 18,
-                  offset: const Offset(0, -4),
+                  color: Colors.black.withAlpha(isDark ? 155 : 55),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
                 ),
               ],
             ),
             child: Column(
               children: [
-                // Smoothly draggable top handle bar
+                // Smooth finger-tracked drag handle
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onVerticalDragStart: (_) {
@@ -245,12 +218,11 @@ class _SmoothFloatingPomodoroDialogState
                     final velocity = details.primaryVelocity ?? 0;
                     final current = _liveHeight ?? halfH;
                     TimerOverlayMode nextMode;
-
-                    if (velocity > 550) {
+                    if (velocity > 520) {
                       nextMode = widget.isFullScreen
                           ? TimerOverlayMode.card
                           : TimerOverlayMode.pill;
-                    } else if (velocity < -550) {
+                    } else if (velocity < -520) {
                       nextMode = TimerOverlayMode.fullscreen;
                     } else if (current > (halfH + fullH) / 2) {
                       nextMode = TimerOverlayMode.fullscreen;
@@ -259,7 +231,6 @@ class _SmoothFloatingPomodoroDialogState
                     } else {
                       nextMode = TimerOverlayMode.card;
                     }
-
                     setState(() {
                       _isDragging = false;
                       _liveHeight = null;
@@ -270,13 +241,13 @@ class _SmoothFloatingPomodoroDialogState
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Center(
                       child: Container(
-                        width: 52,
-                        height: 5,
+                        width: 46,
+                        height: 4,
                         decoration: BoxDecoration(
                           color: (isDark
                                   ? AppColors.darkMint
                                   : AppColors.lightTeal)
-                              .withAlpha(155),
+                              .withAlpha(130),
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ),
@@ -284,13 +255,40 @@ class _SmoothFloatingPomodoroDialogState
                   ),
                 ),
 
-                const SizedBox(height: 4),
+                if (!state.hasOverlayPermission &&
+                    state.settings.enableSystemOverlay)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: state.requestOverlayAccess,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.layers_outlined,
+                                size: 13, color: AppColors.amber),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'Enable "Display over other apps" for outside-app floating pill',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 10.5, color: muted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
 
-                // Main Row: Circular Pomodoro Ring + User Study Goals
+                // Main Content: Circular Timer Ring + Goals List
                 Expanded(
                   child: Row(
                     children: [
-                      // Left: Tap circular timer to choose Pomodoro duration (40 / 40+10+40 / 40+10+40+10+40 / 15..S)
                       Expanded(
                         flex: 5,
                         child: Center(
@@ -306,44 +304,48 @@ class _SmoothFloatingPomodoroDialogState
                                   isBreak: state.currentSegment.isBreak,
                                 ),
                                 child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        state.formattedTimer,
-                                        style: TextStyle(
-                                          fontSize:
-                                              widget.isFullScreen ? 28 : 22,
-                                          fontWeight: FontWeight.w800,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures()
-                                          ],
-                                          color: isDark
-                                              ? AppColors.darkMint
-                                              : AppColors.lightNavy,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: secondaryBtnBg,
-                                          borderRadius:
-                                              BorderRadius.circular(99),
-                                        ),
-                                        child: Text(
-                                          state.currentPhaseLabel,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: secondaryBtnFg,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(18),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            state.formattedTimer,
+                                            style: TextStyle(
+                                              fontSize:
+                                                  widget.isFullScreen ? 28 : 22,
+                                              fontWeight: FontWeight.w800,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                              color: isDark
+                                                  ? AppColors.darkMint
+                                                  : AppColors.lightNavy,
+                                            ),
                                           ),
-                                        ),
+                                          const SizedBox(height: 5),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 9, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: secondaryBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              state.currentPhaseLabel,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: secondaryFg,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -351,10 +353,7 @@ class _SmoothFloatingPomodoroDialogState
                           ),
                         ),
                       ),
-
                       const SizedBox(width: 12),
-
-                      // Right: Student Study Goals + Secondary Circular '+' & Edit buttons (NO '-' button, NO red buttons)
                       Expanded(
                         flex: 5,
                         child: Column(
@@ -367,16 +366,14 @@ class _SmoothFloatingPomodoroDialogState
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: isDark
-                                              ? AppColors.darkTextSecondary
-                                              : AppColors.lightTextSecondary,
+                                          color: muted,
                                         ),
                                       ),
                                     )
                                   : ListView.separated(
                                       itemCount: state.tasks.length,
                                       separatorBuilder: (_, __) =>
-                                          const SizedBox(height: 7),
+                                          const SizedBox(height: 6),
                                       itemBuilder: (context, index) {
                                         final task = state.tasks[index];
                                         return GestureDetector(
@@ -394,15 +391,12 @@ class _SmoothFloatingPomodoroDialogState
                                           },
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 9,
-                                            ),
+                                                horizontal: 10, vertical: 8),
                                             decoration: BoxDecoration(
-                                              color: isDark
-                                                  ? const Color(0xFF172D3B)
-                                                  : AppColors.lightCard,
+                                              color: secondaryBg,
                                               borderRadius:
-                                                  BorderRadius.circular(18),
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(color: border),
                                             ),
                                             child: Row(
                                               children: [
@@ -412,14 +406,10 @@ class _SmoothFloatingPomodoroDialogState
                                                           .check_circle_rounded
                                                       : Icons
                                                           .radio_button_unchecked,
-                                                  size: 17,
+                                                  size: 16,
                                                   color: task.isCompleted
                                                       ? AppColors.progressStart
-                                                      : (isDark
-                                                          ? AppColors
-                                                              .darkTextSecondary
-                                                          : AppColors
-                                                              .lightTextSecondary),
+                                                      : muted,
                                                 ),
                                                 const SizedBox(width: 7),
                                                 Expanded(
@@ -444,8 +434,8 @@ class _SmoothFloatingPomodoroDialogState
                                                         .deleteTask(task.id),
                                                     child: Icon(
                                                       Icons.close_rounded,
-                                                      size: 16,
-                                                      color: secondaryBtnFg,
+                                                      size: 15,
+                                                      color: secondaryFg,
                                                     ),
                                                   ),
                                               ],
@@ -456,14 +446,14 @@ class _SmoothFloatingPomodoroDialogState
                                     ),
                             ),
                             const SizedBox(height: 8),
-                            // Two clean secondary circular buttons matching ref design: '+' and Edit pencil
+                            // Two secondary-colored circular controls: '+' and Edit/Done (no red, no '-')
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 _SecondaryCircleBtn(
                                   icon: Icons.add_rounded,
-                                  bgColor: secondaryBtnBg,
-                                  fgColor: secondaryBtnFg,
+                                  bgColor: secondaryBg,
+                                  fgColor: secondaryFg,
                                   tooltip: 'Add study goal',
                                   onTap: () =>
                                       _showAddOrEditTaskDialog(context, state),
@@ -474,14 +464,17 @@ class _SmoothFloatingPomodoroDialogState
                                       ? Icons.check_rounded
                                       : Icons.edit_rounded,
                                   bgColor: _editMode
-                                      ? AppColors.darkMint
-                                      : secondaryBtnBg,
+                                      ? (isDark
+                                          ? AppColors.darkMint
+                                          : AppColors.lightTeal)
+                                      : secondaryBg,
                                   fgColor: _editMode
-                                      ? AppColors.darkBg
-                                      : secondaryBtnFg,
-                                  tooltip: _editMode
-                                      ? 'Done editing'
-                                      : 'Edit goals',
+                                      ? (isDark
+                                          ? AppColors.darkBg
+                                          : Colors.white)
+                                      : secondaryFg,
+                                  tooltip:
+                                      _editMode ? 'Done editing' : 'Edit goals',
                                   onTap: () =>
                                       setState(() => _editMode = !_editMode),
                                 ),
@@ -496,7 +489,7 @@ class _SmoothFloatingPomodoroDialogState
 
                 const SizedBox(height: 10),
 
-                // Segmented Pomodoro Timeline Bar + Clock Stamps (matches 1st ref screen)
+                // Segmented Pomodoro timeline + clock timestamps
                 Column(
                   children: [
                     Row(
@@ -512,15 +505,15 @@ class _SmoothFloatingPomodoroDialogState
                         return Expanded(
                           flex: seg.minutes,
                           child: Container(
-                            height: 6,
+                            height: 5,
                             margin: EdgeInsets.only(
                               right: i < state.activeSegments.length - 1 ? 4 : 0,
                             ),
                             decoration: BoxDecoration(
                               color: seg.isBreak
-                                  ? AppColors.timerPurple.withAlpha(65)
+                                  ? AppColors.coral.withAlpha(45)
                                   : (isDark ? Colors.white : Colors.black)
-                                      .withAlpha(24),
+                                      .withAlpha(22),
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Align(
@@ -530,8 +523,10 @@ class _SmoothFloatingPomodoroDialogState
                                 child: Container(
                                   decoration: BoxDecoration(
                                     color: seg.isBreak
-                                        ? AppColors.timerPink
-                                        : AppColors.darkMint,
+                                        ? AppColors.coral
+                                        : (isDark
+                                            ? AppColors.darkMint
+                                            : AppColors.lightTeal),
                                     borderRadius: BorderRadius.circular(99),
                                   ),
                                 ),
@@ -545,38 +540,22 @@ class _SmoothFloatingPomodoroDialogState
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          _fmtClock(startClock),
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.lightTextSecondary,
-                          ),
-                        ),
+                        Text(_fmtClock(startClock),
+                            style: TextStyle(fontSize: 10, color: muted)),
                         GestureDetector(
                           onTap: () =>
                               _showPomodoroPickerSheet(context, state),
                           child: Text(
-                            '${state.totalSessionPlannedSeconds ~/ 60}m plan • tap to change',
+                            '${state.totalSessionPlannedSeconds ~/ 60}m plan · tap to adjust',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? AppColors.darkMint
-                                  : AppColors.lightTeal,
+                              color: secondaryFg,
                             ),
                           ),
                         ),
-                        Text(
-                          _fmtClock(endClock),
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.lightTextSecondary,
-                          ),
-                        ),
+                        Text(_fmtClock(endClock),
+                            style: TextStyle(fontSize: 10, color: muted)),
                       ],
                     ),
                   ],
@@ -584,33 +563,48 @@ class _SmoothFloatingPomodoroDialogState
 
                 const SizedBox(height: 10),
 
-                // Bottom Controls: +2m, Waveform + Headphones (long press music), Emergency Stop
+                // Action Row: Play/Pause, +2m, Music, Emergency Stop
                 Row(
                   children: [
                     InkWell(
-                      onTap: state.addTwoMinutes,
-                      borderRadius: BorderRadius.circular(14),
+                      onTap: state.toggleTimerRunning,
+                      borderRadius: BorderRadius.circular(12),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 8),
                         decoration: BoxDecoration(
-                          color: secondaryBtnBg,
-                          borderRadius: BorderRadius.circular(14),
+                          color: isDark
+                              ? AppColors.darkMint
+                              : AppColors.lightTeal,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.more_time_rounded,
-                                size: 17, color: secondaryBtnFg),
-                            const SizedBox(width: 4),
-                            Text(
-                              '+2m',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: secondaryBtnFg,
-                              ),
-                            ),
-                          ],
+                        child: Icon(
+                          state.isTimerRunning
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 18,
+                          color: isDark ? AppColors.darkBg : Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: state.addTwoMinutes,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: secondaryBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '+2m',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: secondaryFg,
+                          ),
                         ),
                       ),
                     ),
@@ -620,42 +614,25 @@ class _SmoothFloatingPomodoroDialogState
                       onLongPress: () => _showMusicPicker(context, state),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 8),
+                            horizontal: 10, vertical: 8),
                         decoration: BoxDecoration(
                           color: state.isFocusMusicPlaying
                               ? AppColors.progressStart.withAlpha(42)
-                              : secondaryBtnBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: state.isFocusMusicPlaying
-                              ? Border.all(color: AppColors.progressStart)
-                              : null,
+                              : secondaryBg,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.graphic_eq_rounded,
-                              size: 17,
-                              color: state.isFocusMusicPlaying
-                                  ? AppColors.darkMint
-                                  : secondaryBtnFg,
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              state.isFocusMusicPlaying
-                                  ? Icons.headphones_rounded
-                                  : Icons.headset_off_rounded,
-                              size: 17,
-                              color: state.isFocusMusicPlaying
-                                  ? AppColors.darkMint
-                                  : secondaryBtnFg,
-                            ),
-                          ],
+                        child: Icon(
+                          state.isFocusMusicPlaying
+                              ? Icons.graphic_eq_rounded
+                              : Icons.headphones_rounded,
+                          size: 18,
+                          color: secondaryFg,
                         ),
                       ),
                     ),
                     const Spacer(),
                     InkWell(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -665,22 +642,24 @@ class _SmoothFloatingPomodoroDialogState
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 9),
+                            horizontal: 11, vertical: 8),
                         decoration: BoxDecoration(
-                          color: AppColors.coral.withAlpha(36),
-                          borderRadius: BorderRadius.circular(14),
+                          color: AppColors.coral.withAlpha(28),
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: AppColors.coral.withAlpha(120),
+                            color: AppColors.coral.withAlpha(110),
                           ),
                         ),
                         child: const Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.circle, size: 9, color: AppColors.coral),
-                            SizedBox(width: 6),
+                            Icon(Icons.shield_outlined,
+                                size: 14, color: AppColors.coral),
+                            SizedBox(width: 5),
                             Text(
                               'Emergency Stop',
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.coral,
                               ),
@@ -725,10 +704,7 @@ class _SecondaryCircleBtn extends StatelessWidget {
         child: Container(
           width: 36,
           height: 36,
-          decoration: BoxDecoration(
-            color: bgColor,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: bgColor, shape: BoxShape.circle),
           child: Icon(icon, size: 18, color: fgColor),
         ),
       ),
@@ -736,7 +712,6 @@ class _SecondaryCircleBtn extends StatelessWidget {
   }
 }
 
-/// Pomodoro Session Picker driven by the user's onboarding plan + progression
 void _showPomodoroPickerSheet(BuildContext context, AppState state) {
   final presets = state.pomodoroPresets;
   final maxCustom = state.currentStudyBlockMinutes;
@@ -747,60 +722,47 @@ void _showPomodoroPickerSheet(BuildContext context, AppState state) {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (ctx) {
-      return StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          final muted = isDark
-              ? AppColors.darkTextSecondary
-              : AppColors.lightTextSecondary;
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final muted =
+            isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${state.studyPlan.displayName} Sessions',
-                    style: const TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Current block: ${state.currentStudyBlockMinutes}m study / '
-                    '${state.currentBreakBlockMinutes}m break '
-                    '(grows +5m every 3 completed blocks).',
-                    style: TextStyle(fontSize: 12.5, color: muted),
-                  ),
-                  const SizedBox(height: 14),
-                  ...presets.map((p) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${state.studyPlan.displayName} Sessions',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Current block: ${state.currentStudyBlockMinutes}m study / '
+                  '${state.currentBreakBlockMinutes}m break (+5m every 3 blocks).',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+                const SizedBox(height: 14),
+                ...presets.map((p) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        tileColor: isDark
-                            ? const Color(0xFF172D3B)
-                            : AppColors.lightCard,
+                            borderRadius: BorderRadius.circular(14)),
+                        tileColor:
+                            isDark ? AppColors.darkCard : AppColors.lightCard,
                         leading: CircleAvatar(
-                          backgroundColor: AppColors.darkMint.withAlpha(35),
-                          child: Text(
-                            '${p.blockCount}x',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
-                            ),
-                          ),
+                          backgroundColor: AppColors.darkMint.withAlpha(32),
+                          child: Text('${p.blockCount}x',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12.5)),
                         ),
-                        title: Text(
-                          '${p.totalMinutes} min',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
+                        title: Text('${p.totalMinutes} min',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
                         subtitle: Text('Pattern: ${p.formulaLabel} min'),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () {
@@ -808,46 +770,41 @@ void _showPomodoroPickerSheet(BuildContext context, AppState state) {
                           Navigator.pop(ctx);
                         },
                       ),
-                    );
-                  }),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Short Custom Session (min 15m)',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Slider(
-                          value: customMins,
-                          min: 15,
-                          max: maxCustom.toDouble(),
-                          divisions: maxCustom > 15 ? (maxCustom - 15) : 1,
-                          label: '${customMins.round()} min',
-                          onChanged: (v) => setSheetState(() => customMins = v),
-                        ),
+                    )),
+                const SizedBox(height: 8),
+                const Text('Short Custom Session (min 15m)',
+                    style:
+                        TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Slider(
+                        value: customMins,
+                        min: 15,
+                        max: maxCustom.toDouble(),
+                        divisions: maxCustom > 15 ? (maxCustom - 15) : 1,
+                        label: '${customMins.round()} min',
+                        onChanged: (v) => setSheetState(() => customMins = v),
                       ),
-                      Text(
-                        '${customMins.round()}m',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () {
-                          state.selectCustomShortPomodoro(customMins.round());
-                          Navigator.pop(ctx);
-                        },
-                        child: const Text('Use'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    Text('${customMins.round()}m',
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () {
+                        state.selectCustomShortPomodoro(customMins.round());
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Use'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          );
-        },
-      );
-    },
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -855,41 +812,37 @@ void _showMusicPicker(BuildContext context, AppState state) {
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
-    builder: (ctx) {
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Choose Focus Music',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              ...AppConstants.focusMusicTracks.map((track) {
-                final selected = state.selectedFocusMusic == track;
-                return ListTile(
-                  leading: Icon(
-                    selected
-                        ? Icons.graphic_eq_rounded
-                        : Icons.music_note_rounded,
-                    color: selected ? AppColors.progressStart : null,
-                  ),
-                  title: Text(track),
-                  trailing: selected ? const Icon(Icons.check_rounded) : null,
-                  onTap: () {
-                    state.selectFocusMusic(track);
-                    Navigator.pop(ctx);
-                  },
-                );
-              }),
-            ],
-          ),
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Focus Ambience',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ...AppConstants.focusMusicTracks.map((track) {
+              final selected = state.selectedFocusMusic == track;
+              return ListTile(
+                leading: Icon(
+                  selected
+                      ? Icons.graphic_eq_rounded
+                      : Icons.music_note_rounded,
+                  color: selected ? AppColors.progressStart : null,
+                ),
+                title: Text(track),
+                trailing: selected ? const Icon(Icons.check_rounded) : null,
+                onTap: () {
+                  state.selectFocusMusic(track);
+                  Navigator.pop(ctx);
+                },
+              );
+            }),
+          ],
         ),
-      );
-    },
+      ),
+    ),
   );
 }
 
@@ -909,9 +862,8 @@ void _showAddOrEditTaskDialog(
       content: TextField(
         controller: controller,
         autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'Enter what you want to finish',
-        ),
+        decoration:
+            const InputDecoration(hintText: 'Enter what you want to finish'),
       ),
       actions: [
         TextButton(
@@ -950,47 +902,38 @@ class _CircularTimerPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2 - 10;
 
-    final trackPaint = Paint()
-      ..color = (isDark ? Colors.white : Colors.black).withAlpha(22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 11;
-    canvas.drawCircle(center, radius, trackPaint);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = (isDark ? Colors.white : Colors.black).withAlpha(20)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9,
+    );
 
     if (progress <= 0) return;
 
     final rect = Rect.fromCircle(center: center, radius: radius);
-    final arcPaint = Paint()
-      ..shader = SweepGradient(
-        startAngle: -math.pi / 2,
-        endAngle: math.pi * 1.5,
-        colors: isBreak
-            ? const [
-                AppColors.progressStart,
-                AppColors.darkMint,
-                AppColors.progressStart,
-              ]
-            : const [
-                AppColors.timerPurple,
-                AppColors.timerPink,
-                AppColors.timerPurple,
-              ],
-      ).createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 11.5
-      ..strokeCap = StrokeCap.round;
+    final arcColor = isBreak
+        ? AppColors.coral
+        : (isDark ? AppColors.darkMint : AppColors.lightTeal);
 
     canvas.drawArc(
       rect,
       -math.pi / 2,
       2 * math.pi * progress,
       false,
-      arcPaint,
+      Paint()
+        ..color = arcColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9.5
+        ..strokeCap = StrokeCap.round,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _CircularTimerPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.isDark != isDark ||
-      oldDelegate.isBreak != isBreak;
+  bool shouldRepaint(covariant _CircularTimerPainter old) =>
+      old.progress != progress ||
+      old.isDark != isDark ||
+      old.isBreak != isBreak;
 }
