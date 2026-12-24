@@ -55,6 +55,7 @@ class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _appState.reconcileBackgroundTimer();
       _appState.refreshPermissionsAndScreenTime();
+      _appState.syncPendingSessions();
     }
   }
 
@@ -78,8 +79,7 @@ class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
             scrollBehavior: const ParabolicScrollBehavior(),
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),
-            themeMode:
-                _appState.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+            themeMode: _appState.themeMode,
             home: const SplashScreen(),
           );
         },
