@@ -30,8 +30,9 @@ class WeeklyGoalRings extends StatelessWidget {
       children: List.generate(days.length, (i) {
         final d = days[i];
         final isSelected = i == selectedIndex;
-        final ratio =
-            goalHours <= 0 ? 0.0 : (d.focusHours / goalHours).clamp(0.0, 1.0);
+        final double ratio = goalHours <= 0
+            ? 0.0
+            : (d.focusHours / goalHours).clamp(0.0, 1.0).toDouble();
 
         return Expanded(
           child: GestureDetector(
@@ -155,7 +156,7 @@ class _FocusVsScreenChartState extends State<FocusVsScreenChart> {
 
   void _updateHover(Offset localPos, double width) {
     if (widget.points.length < 2) return;
-    final ratio = (localPos.dx / width).clamp(0.0, 1.0);
+    final double ratio = (localPos.dx / width).clamp(0.0, 1.0).toDouble();
     final idx = (ratio * (widget.points.length - 1)).round();
     if (_hoverIndex != idx) setState(() => _hoverIndex = idx);
   }
@@ -297,9 +298,8 @@ class _DualBezierPainter extends CustomPainter {
     for (final pt in points) {
       maxVal = math.max(maxVal, math.max(pt.focusHours, pt.screenHours));
     }
-    maxVal = (maxVal * 1.18).clamp(1.0, 24.0);
+    maxVal = (maxVal * 1.18).clamp(1.0, 24.0).toDouble();
 
-    // Subtle horizontal gridlines
     final gridPaint = Paint()
       ..color = gridColor.withAlpha(110)
       ..strokeWidth = 0.8;
@@ -321,7 +321,6 @@ class _DualBezierPainter extends CustomPainter {
       );
     }
 
-    // Screen area + stroke
     final screenLine = _smoothPath(screenPts);
     final screenFill = Path.from(screenLine)
       ..lineTo(size.width, topPad + chartH)
@@ -345,7 +344,6 @@ class _DualBezierPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Focus area + stroke
     final focusLine = _smoothPath(focusPts);
     final focusFill = Path.from(focusLine)
       ..lineTo(size.width, topPad + chartH)
@@ -369,7 +367,6 @@ class _DualBezierPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // Sparse day labels
     for (int i = 0; i < points.length; i += 3) {
       final tp = TextPainter(
         text: TextSpan(
@@ -382,12 +379,12 @@ class _DualBezierPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final labelX =
-          (dxStep * i - tp.width / 2).clamp(0.0, math.max(0.0, size.width - tp.width));
+      final double maxLabelX = math.max(0.0, size.width - tp.width);
+      final double labelX =
+          (dxStep * i - tp.width / 2).clamp(0.0, maxLabelX).toDouble();
       tp.paint(canvas, Offset(labelX, size.height - 14));
     }
 
-    // Crosshair hover marker
     if (hoverIndex != null && hoverIndex! >= 0 && hoverIndex! < points.length) {
       final hi = hoverIndex!;
       final x = dxStep * hi;
