@@ -1,333 +1,298 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/models/study_models.dart';
+
+class RiodartMarkPainter extends CustomPainter {
+  final bool darkBackground;
+  final double ringProgress;
+  final double dartProgress;
+  final double rippleProgress;
+
+  const RiodartMarkPainter({
+    required this.darkBackground,
+    this.ringProgress = 1.0,
+    this.dartProgress = 1.0,
+    this.rippleProgress = 0.0,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    final cx = s * 0.47;
+    final cy = s * 0.53;
+    final center = Offset(cx, cy);
+
+    final outerColor =
+        darkBackground ? AppColors.darkOuterRing : AppColors.lightOuterRing;
+    final innerColor =
+        darkBackground ? AppColors.darkMint : AppColors.lightTeal;
+    final dartColor =
+        darkBackground ? AppColors.darkDart : AppColors.lightDart;
+
+    // Stage 1: Ring Formation from single seed point
+    if (ringProgress > 0) {
+      final rp = ringProgress.clamp(0.0, 1.0);
+      if (rp < 0.14) {
+        final seedR = s * 0.028 * (rp / 0.14);
+        canvas.drawCircle(
+          center,
+          seedR,
+          Paint()..color = innerColor.withAlpha(220),
+        );
+      }
+
+      const outerStart = -math.pi * 0.34;
+      const outerSweepMax = math.pi * 1.66;
+      final outerR = s * 0.345;
+      final outerPaint = Paint()
+        ..color = outerColor
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = s * 0.062;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: outerR),
+        outerStart,
+        outerSweepMax * rp,
+        false,
+        outerPaint,
+      );
+
+      const innerStart = -math.pi * 0.38;
+      const innerSweepMax = math.pi * 1.54;
+      final innerR = s * 0.215;
+      final innerPaint = Paint()
+        ..color = innerColor
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = s * 0.06;
+      final innerP = ((rp - 0.06) / 0.94).clamp(0.0, 1.0);
+      if (innerP > 0) {
+        canvas.drawArc(
+          Rect.fromCircle(center: center, radius: innerR),
+          innerStart,
+          innerSweepMax * innerP,
+          false,
+          innerPaint,
+        );
+      }
+    }
+
+    // Impact ripple when dart lands
+    if (rippleProgress > 0 && rippleProgress < 1) {
+      final rr = s * (0.10 + rippleProgress * 0.34);
+      final alpha = ((1.0 - rippleProgress) * 140).round().clamp(0, 255);
+      canvas.drawCircle(
+        center,
+        rr,
+        Paint()
+          ..color = dartColor.withAlpha(alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = s * 0.018,
+      );
+    }
+
+    // Stage 2: Dart Arrival along 45-degree diagonal
+    if (dartProgress > 0) {
+      final dp = dartProgress.clamp(0.0, 1.0);
+      final slide = (1.0 - dp) * s * 0.52;
+      final offset = Offset(slide, -slide);
+
+      final bullFade = ((dp - 0.15) / 0.85).clamp(0.0, 1.0);
+      canvas.drawCircle(
+        center,
+        s * 0.102 * (0.7 + 0.3 * bullFade),
+        Paint()..color = dartColor.withAlpha((bullFade * 255).round()),
+      );
+
+      canvas.save();
+      canvas.translate(offset.dx, offset.dy);
+
+      final shaftPaint = Paint()
+        ..color = dartColor
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = s * 0.044;
+      final tip = Offset(cx + s * 0.05, cy - s * 0.05);
+      final tailBase = Offset(cx + s * 0.29, cy - s * 0.29);
+      canvas.drawLine(tip, tailBase, shaftPaint);
+
+      final fletch = Path()
+        ..moveTo(cx + s * 0.24, cy - s * 0.24)
+        ..lineTo(cx + s * 0.26, cy - s * 0.39)
+        ..lineTo(cx + s * 0.36, cy - s * 0.48)
+        ..lineTo(cx + s * 0.35, cy - s * 0.37)
+        ..lineTo(cx + s * 0.46, cy - s * 0.36)
+        ..lineTo(cx + s * 0.36, cy - s * 0.26)
+        ..lineTo(cx + s * 0.24, cy - s * 0.24)
+        ..close();
+      canvas.drawPath(fletch, Paint()..color = dartColor);
+
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant RiodartMarkPainter old) =>
+      old.darkBackground != darkBackground ||
+      old.ringProgress != ringProgress ||
+      old.dartProgress != dartProgress ||
+      old.rippleProgress != rippleProgress;
+}
 
 class RiodartLogo extends StatelessWidget {
   final double size;
   final bool? forceDark;
-  final bool showRoundedBox;
 
-  const RiodartLogo({
-    super.key,
-    this.size = 28,
-    this.forceDark,
-    this.showRoundedBox = false,
-  });
+  const RiodartLogo({super.key, this.size = 40, this.forceDark});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = forceDark ?? Theme.of(context).brightness == Brightness.dark;
-    final logo = SizedBox(
+    final isDark =
+        forceDark ?? (Theme.of(context).brightness == Brightness.dark);
+    final assetPath =
+        isDark ? 'assets/images/logo_dark.png' : 'assets/images/logo_light.png';
+
+    return Image.asset(
+      assetPath,
       width: size,
       height: size,
-      child: CustomPaint(painter: RiodartLogoPainter(isDark: isDark)),
-    );
-    if (!showRoundedBox) return logo;
-    return Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * 0.14),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(size * 0.24),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-        ),
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => CustomPaint(
+        size: Size.square(size),
+        painter: RiodartMarkPainter(darkBackground: isDark),
       ),
-      child: CustomPaint(painter: RiodartLogoPainter(isDark: isDark)),
     );
   }
 }
 
-class RiodartLogoPainter extends CustomPainter {
-  final bool isDark;
-  final double ringProgress;
-  final double dartProgress;
-  final double guideOpacity;
+/// 4-Stage vector opening sequence:
+/// Ring Formation -> Dart Arrival -> Wordmark Formation ('O' in RIODART) -> Transition
+class RiodartIntroAnimation extends StatefulWidget {
+  final VoidCallback onCompleted;
+  final Duration duration;
 
-  const RiodartLogoPainter({
-    required this.isDark,
-    this.ringProgress = 1.0,
-    this.dartProgress = 1.0,
-    this.guideOpacity = 0.0,
+  const RiodartIntroAnimation({
+    super.key,
+    required this.onCompleted,
+    this.duration = const Duration(milliseconds: 2650),
   });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.46, size.height * 0.54);
-    final outerR = size.width * 0.37;
-    final innerR = size.width * 0.22;
+  State<RiodartIntroAnimation> createState() => _RiodartIntroAnimationState();
+}
 
-    final outerColor = isDark ? AppColors.darkTextPrimary : AppColors.lightNavy;
-    final innerColor = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    const dartColor = AppColors.coral;
+class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _fired = false;
 
-    if (guideOpacity > 0.01) {
-      final gp = Paint()
-        ..color = dartColor.withAlpha((guideOpacity * 70).round())
-        ..strokeWidth = 1.2
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        Offset(size.width * 0.96, size.height * 0.04),
-        center,
-        gp,
-      );
-    }
-
-    if (ringProgress > 0.01) {
-      final pOuter = Paint()
-        ..color = outerColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = size.width * 0.095
-        ..strokeCap = StrokeCap.round;
-      final pInner = Paint()
-        ..color = innerColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = size.width * 0.088
-        ..strokeCap = StrokeCap.round;
-
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: outerR),
-        -0.14,
-        math.pi * 1.66 * ringProgress,
-        false,
-        pOuter,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: innerR),
-        -0.02,
-        math.pi * 1.56 * ringProgress,
-        false,
-        pInner,
-      );
-    }
-
-    final bullScale = (0.35 + 0.65 * dartProgress).clamp(0.0, 1.0);
-    canvas.drawCircle(
-      center,
-      size.width * 0.105 * bullScale,
-      Paint()..color = dartColor,
-    );
-
-    if (dartProgress > 0.01) {
-      final travel = (1.0 - dartProgress) * size.width * 0.62;
-      final tip = Offset(center.dx + travel, center.dy - travel);
-      final tail = Offset(size.width * 0.74 + travel, size.height * 0.26 - travel);
-
-      canvas.drawLine(
-        tip,
-        tail,
-        Paint()
-          ..color = dartColor
-          ..strokeWidth = size.width * 0.072
-          ..strokeCap = StrokeCap.round,
-      );
-
-      final fletch = Path()
-        ..moveTo(size.width * 0.64 + travel, size.height * 0.21 - travel)
-        ..lineTo(size.width * 0.80 + travel, size.height * 0.07 - travel)
-        ..lineTo(size.width * 0.80 + travel, size.height * 0.19 - travel)
-        ..lineTo(size.width * 0.92 + travel, size.height * 0.20 - travel)
-        ..lineTo(size.width * 0.79 + travel, size.height * 0.35 - travel)
-        ..lineTo(size.width * 0.69 + travel, size.height * 0.29 - travel)
-        ..close();
-      canvas.drawPath(fletch, Paint()..color = dartColor);
-    }
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.duration)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && !_fired) {
+          _fired = true;
+          widget.onCompleted();
+        }
+      })
+      ..forward();
   }
 
   @override
-  bool shouldRepaint(covariant RiodartLogoPainter old) =>
-      old.isDark != isDark ||
-      old.ringProgress != ringProgress ||
-      old.dartProgress != dartProgress ||
-      old.guideOpacity != guideOpacity;
-}
-
-class RiodartWordmark extends StatelessWidget {
-  final double fontSize;
-
-  const RiodartWordmark({super.key, this.fontSize = 21});
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textColor = isDark ? AppColors.darkTextPrimary : AppColors.lightNavy;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          'Ri',
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            color: textColor,
+    final textColor =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = _ctrl.value;
+        final ringP =
+            Curves.easeInOutCubic.transform((t / 0.38).clamp(0.0, 1.0));
+        final dartP =
+            Curves.easeOutBack.transform(((t - 0.32) / 0.28).clamp(0.0, 1.0));
+        final rippleP = ((t - 0.50) / 0.24).clamp(0.0, 1.0);
+        final wordP =
+            Curves.easeInOutCubic.transform(((t - 0.58) / 0.26).clamp(0.0, 1.0));
+        final settleScale = 1.0 +
+            0.03 * Curves.easeOut.transform(((t - 0.84) / 0.16).clamp(0.0, 1.0));
+
+        final markSize = 148.0 + (40.0 - 148.0) * wordP;
+        final wordWidth = 178.0 * wordP;
+
+        final textStyle = TextStyle(
+          color: textColor,
+          fontSize: 34,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 3.5,
+          height: 1.0,
+        );
+
+        return Transform.scale(
+          scale: settleScale,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (wordP > 0.02)
+                ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    widthFactor: wordP,
+                    child: Opacity(
+                      opacity: wordP.clamp(0.0, 1.0),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text('RI', style: textStyle),
+                      ),
+                    ),
+                  ),
+                ),
+              SizedBox(
+                width: markSize,
+                height: markSize,
+                child: CustomPaint(
+                  painter: RiodartMarkPainter(
+                    darkBackground: isDark,
+                    ringProgress: ringP,
+                    dartProgress: dartP.clamp(0.0, 1.15),
+                    rippleProgress: rippleP,
+                  ),
+                ),
+              ),
+              if (wordP > 0.02)
+                ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: wordP,
+                    child: Opacity(
+                      opacity: wordP.clamp(0.0, 1.0),
+                      child: SizedBox(
+                        width: wordWidth > 120 ? 124 : wordWidth,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Text(
+                            'DART',
+                            softWrap: false,
+                            overflow: TextOverflow.clip,
+                            style: textStyle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: RiodartLogo(size: fontSize * 1.0),
-        ),
-        Text(
-          'Dart',
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            color: textColor,
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
-}
-
-/// Loads user's uploaded sword PNG when present; otherwise draws a bespoke
-/// 100% original procedural geometric blade unique to each rank tier.
-class SwordBadge extends StatelessWidget {
-  final SwordRank rank;
-  final double size;
-
-  const SwordBadge({
-    super.key,
-    required this.rank,
-    this.size = 42,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.22),
-        child: Image.asset(
-          rank.assetPath,
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => CustomPaint(
-            painter: _OriginalBladePainter(rank: rank),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OriginalBladePainter extends CustomPainter {
-  final SwordRank rank;
-
-  _OriginalBladePainter({required this.rank});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w * 0.5;
-
-    // Subtle matte backdrop shield
-    final bgRect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(w * 0.22),
-    );
-    canvas.drawRRect(
-      bgRect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            rank.color.withAlpha(38),
-            const Color(0xFF0C151B),
-          ],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawRRect(
-      bgRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
-        ..color = rank.color.withAlpha(110),
-    );
-
-    // Tier-scaled blade width & ornament geometry
-    final bladeHalfW = w * (0.08 + (rank.level >= 7 ? 0.02 : 0.0));
-    final tipY = h * 0.12;
-    final baseY = h * 0.66;
-
-    // Left blade facet
-    final leftFacet = Path()
-      ..moveTo(cx, tipY)
-      ..lineTo(cx - bladeHalfW, tipY + h * 0.12)
-      ..lineTo(cx - bladeHalfW * 0.85, baseY)
-      ..lineTo(cx, baseY)
-      ..close();
-    canvas.drawPath(
-      leftFacet,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [rank.accentColor, rank.color],
-        ).createShader(Rect.fromLTWH(0, tipY, w, baseY - tipY)),
-    );
-
-    // Right blade facet (darker contrast ridge)
-    final rightFacet = Path()
-      ..moveTo(cx, tipY)
-      ..lineTo(cx + bladeHalfW, tipY + h * 0.12)
-      ..lineTo(cx + bladeHalfW * 0.85, baseY)
-      ..lineTo(cx, baseY)
-      ..close();
-    canvas.drawPath(rightFacet, Paint()..color = rank.color.withAlpha(220));
-
-    // Guard geometry varies by tier for distinct silhouettes
-    final guardPaint = Paint()..color = rank.level >= 4 ? rank.accentColor : const Color(0xFF8C7B65);
-    final guardY = baseY + h * 0.02;
-    final wingSpan = w * (0.20 + math.min(rank.level, 10) * 0.015);
-    final guardPath = Path();
-    if (rank.level >= 6) {
-      guardPath
-        ..moveTo(cx - wingSpan, guardY - h * 0.06)
-        ..lineTo(cx, guardY + h * 0.03)
-        ..lineTo(cx + wingSpan, guardY - h * 0.06)
-        ..lineTo(cx + wingSpan * 0.65, guardY + h * 0.05)
-        ..lineTo(cx, guardY + h * 0.07)
-        ..lineTo(cx - wingSpan * 0.65, guardY + h * 0.05)
-        ..close();
-    } else {
-      guardPath
-        ..addRRect(RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(cx, guardY), width: wingSpan * 2, height: h * 0.07),
-          Radius.circular(w * 0.04),
-        ));
-    }
-    canvas.drawPath(guardPath, guardPaint);
-
-    // Grip & pommel gem
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset(cx, h * 0.77), width: w * 0.08, height: h * 0.16),
-      Paint()..color = const Color(0xFF3E2F26),
-    );
-    canvas.drawCircle(
-      Offset(cx, h * 0.87),
-      w * 0.05,
-      Paint()..color = rank.accentColor,
-    );
-
-    if (rank.level >= 3) {
-      canvas.drawCircle(
-        Offset(cx, guardY + h * 0.01),
-        w * 0.038,
-        Paint()..color = rank.accentColor,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _OriginalBladePainter old) =>
-      old.rank.level != rank.level;
 }
