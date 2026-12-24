@@ -1,10 +1,9 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/main.dart' show adsReadyNotifier;
+import 'package:riodart/main.dart';
 
+/// Permanent sponsored Google AdMob 320x50 BannerAd slot (no hide toggle in settings).
 class AdSpaceWidget extends StatefulWidget {
   const AdSpaceWidget({super.key});
 
@@ -13,90 +12,112 @@ class AdSpaceWidget extends StatefulWidget {
 }
 
 class _AdSpaceWidgetState extends State<AdSpaceWidget> {
-  BannerAd? _bannerAd;
-  bool _isLoaded = false;
-  bool _loadFailed = false;
-  bool _requested = false;
+  BannerAd? _banner;
+  bool _loaded = false;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
-    if (adsReadyNotifier.value) {
-      _loadBanner();
-    } else {
-      adsReadyNotifier.addListener(_onAdsReady);
-    }
+    adsReadyNotifier.addListener(_tryLoad);
+    _tryLoad();
   }
 
-  void _onAdsReady() {
-    if (adsReadyNotifier.value && !_requested) {
-      _loadBanner();
-    }
-  }
-
-  void _loadBanner() {
-    _requested = true;
-    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
-      _loadFailed = true;
+  void _tryLoad() {
+    if (!adsReadyNotifier.value || _loading || _banner != null || !mounted) {
       return;
     }
-
-    try {
-      final ad = BannerAd(
-        adUnitId: AppConstants.androidBannerTestAdUnitId,
-        size: AdSize.banner,
-        request: const AdRequest(),
-        listener: BannerAdListener(
-          onAdLoaded: (ad) {
-            if (mounted) {
-              setState(() {
-                _bannerAd = ad as BannerAd;
-                _isLoaded = true;
-              });
-            }
-          },
-          onAdFailedToLoad: (ad, _) {
-            ad.dispose();
-            if (mounted) {
-              setState(() => _loadFailed = true);
-            }
-          },
-        ),
-      );
-      ad.load();
-    } catch (_) {
-      if (mounted) {
-        setState(() => _loadFailed = true);
-      }
-    }
+    _loading = true;
+    final ad = BannerAd(
+      adUnitId: AppConstants.androidBannerAdUnitId,
+      size: AdSize.banner,
+      request: const AdRequest(),
+      listener: BannerAdListener(
+        onAdLoaded: (loadedAd) {
+          if (!mounted) {
+            loadedAd.dispose();
+            return;
+          }
+          setState(() {
+            _banner = loadedAd as BannerAd;
+            _loaded = true;
+            _loading = false;
+          });
+        },
+        onAdFailedToLoad: (failedAd, _) {
+          failedAd.dispose();
+          if (mounted) {
+            setState(() {
+              _banner = null;
+              _loaded = false;
+              _loading = false;
+            });
+          }
+        },
+      ),
+    );
+    ad.load();
   }
 
   @override
   void dispose() {
-    adsReadyNotifier.removeListener(_onAdsReady);
-    _bannerAd?.dispose();
+    adsReadyNotifier.removeListener(_tryLoad);
+    _banner?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loadFailed || !_isLoaded || _bannerAd == null) {
-      return const SizedBox.shrink();
-    }
+    if (!_loaded || _banner == null) return const SizedBox.shrink();
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.only(top: 2, bottom: 8),
-        width: _bannerAd!.size.width.toDouble(),
-        height: _bannerAd!.size.height.toDouble(),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-            width: 0.8,
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: border.withAlpha(110),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  'Sponsored',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'AdMob Banner',
+                style: TextStyle(fontSize: 9.5, color: muted),
+              ),
+            ],
           ),
-        ),
-        child: AdWidget(ad: _bannerAd!),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: _banner!.size.width.toDouble(),
+            height: _banner!.size.height.toDouble(),
+            child: AdWidget(ad: _banner!),
+          ),
+        ],
       ),
     );
   }
