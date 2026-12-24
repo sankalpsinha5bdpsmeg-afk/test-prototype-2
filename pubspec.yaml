@@ -1,7 +1,7 @@
 name: riodart
-description: Riodart Focus & Study Productivity App
+description: RioDart Focus & Study Productivity App
 publish_to: 'none'
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -12,7 +12,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   google_mobile_ads: ^9.3.0
   qr_flutter: ^4.1.0
-  shared_preferences: ^2.3.0
+  shared_preferences: any
 
 dev_dependencies:
   flutter_test:
