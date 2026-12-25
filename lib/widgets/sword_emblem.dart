@@ -14,6 +14,7 @@ class SwordEmblem extends StatefulWidget {
   final bool continuousSpin;
   final bool diagonal;
   final double scale;
+  final bool sheenSweep;
 
   const SwordEmblem({
     super.key,
@@ -24,6 +25,7 @@ class SwordEmblem extends StatefulWidget {
     this.continuousSpin = false,
     this.diagonal = true,
     this.scale = 1.42,
+    this.sheenSweep = false,
   });
 
   @override
@@ -34,6 +36,7 @@ class _SwordEmblemState extends State<SwordEmblem>
     with TickerProviderStateMixin {
   AnimationController? _spinCtrl;
   AnimationController? _floatCtrl;
+  AnimationController? _sheenCtrl;
 
   @override
   void initState() {
@@ -46,7 +49,8 @@ class _SwordEmblemState extends State<SwordEmblem>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.continuousSpin != widget.continuousSpin ||
         oldWidget.spinOnLoad != widget.spinOnLoad ||
-        oldWidget.animate != widget.animate) {
+        oldWidget.animate != widget.animate ||
+        oldWidget.sheenSweep != widget.sheenSweep) {
       _disposeControllers();
       _syncControllers();
     }
@@ -71,6 +75,13 @@ class _SwordEmblemState extends State<SwordEmblem>
         duration: const Duration(milliseconds: 3400),
       )..repeat(reverse: true);
     }
+
+    if (widget.sheenSweep) {
+      _sheenCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 3000),
+      )..repeat();
+    }
   }
 
   void _disposeControllers() {
@@ -78,6 +89,8 @@ class _SwordEmblemState extends State<SwordEmblem>
     _spinCtrl = null;
     _floatCtrl?.dispose();
     _floatCtrl = null;
+    _sheenCtrl?.dispose();
+    _sheenCtrl = null;
   }
 
   @override
@@ -105,15 +118,47 @@ class _SwordEmblemState extends State<SwordEmblem>
       ),
     );
 
+    final Widget maybeSheened = _sheenCtrl == null
+        ? baseImage
+        : AnimatedBuilder(
+            animation: _sheenCtrl!,
+            builder: (_, child) {
+              final p = _sheenCtrl!.value;
+              final bandPos = (p * 1.65) - 0.32;
+              return ShaderMask(
+                blendMode: BlendMode.srcATop,
+                shaderCallback: (bounds) => LinearGradient(
+                  begin: Alignment(bandPos - 0.45, bandPos - 0.45),
+                  end: Alignment(bandPos + 0.45, bandPos + 0.45),
+                  colors: [
+                    Colors.transparent,
+                    Colors.white.withAlpha(0),
+                    Colors.white.withAlpha(155),
+                    Colors.white.withAlpha(0),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.32, 0.5, 0.68, 1.0],
+                ).createShader(bounds),
+                child: child,
+              );
+            },
+            child: baseImage,
+          );
+
     final scaledImage = Transform.scale(
       scale: widget.scale,
-      child: baseImage,
+      child: maybeSheened,
     );
 
     // +45° clockwise tilts vertical tip-up sword so tip points upper-right
     final double tiltAngle = widget.diagonal ? (math.pi / 4) : 0.0;
 
-    if (_spinCtrl == null && _floatCtrl == null) {
+    final listenables = <Listenable>[
+      if (_spinCtrl != null) _spinCtrl!,
+      if (_floatCtrl != null) _floatCtrl!,
+    ];
+
+    if (listenables.isEmpty) {
       return SizedBox.square(
         dimension: widget.size,
         child: Transform.rotate(
@@ -123,15 +168,10 @@ class _SwordEmblemState extends State<SwordEmblem>
       );
     }
 
-    final merged = Listenable.merge([
-      if (_spinCtrl != null) _spinCtrl!,
-      if (_floatCtrl != null) _floatCtrl!,
-    ]);
-
     return SizedBox.square(
       dimension: widget.size,
       child: AnimatedBuilder(
-        animation: merged,
+        animation: Listenable.merge(listenables),
         builder: (_, child) {
           double angleY = 0.0;
           if (_spinCtrl != null) {
