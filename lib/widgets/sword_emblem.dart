@@ -1,81 +1,141 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/services/sword_engine.dart';
 
-/// Displays the copyrighted Riodart sword PNG artwork untouched.
-/// The CI build strips the solid light-grey backdrop into transparent alpha.
-class SwordEmblem extends StatelessWidget {
+/// Displays the copyrighted Riodart sword PNG artwork untouched with optional
+/// Y-axis turntable rotation animations (`spinOnLoad` or `continuousSpin`).
+class SwordEmblem extends StatefulWidget {
   final SwordRank rank;
   final double size;
   final bool animate;
+  final bool spinOnLoad;
+  final bool continuousSpin;
 
   const SwordEmblem({
     super.key,
     required this.rank,
     this.size = 64,
     this.animate = true,
+    this.spinOnLoad = false,
+    this.continuousSpin = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final img = Image.asset(
-      rank.assetPath,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
-      errorBuilder: (_, __, ___) => SizedBox(
-        width: size,
-        height: size,
-        child: Icon(
-          Icons.shield_outlined,
-          size: size * 0.55,
-          color: rank.accent,
-        ),
-      ),
-    );
-
-    if (!animate) return img;
-    return _SubtleFloat(child: img);
-  }
+  State<SwordEmblem> createState() => _SwordEmblemState();
 }
 
-class _SubtleFloat extends StatefulWidget {
-  final Widget child;
-
-  const _SubtleFloat({required this.child});
-
-  @override
-  State<_SubtleFloat> createState() => _SubtleFloatState();
-}
-
-class _SubtleFloatState extends State<_SubtleFloat>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+class _SwordEmblemState extends State<SwordEmblem>
+    with TickerProviderStateMixin {
+  AnimationController? _spinCtrl;
+  AnimationController? _floatCtrl;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3400),
-    )..repeat(reverse: true);
+    _syncControllers();
+  }
+
+  @override
+  void didUpdateWidget(covariant SwordEmblem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.continuousSpin != widget.continuousSpin ||
+        oldWidget.spinOnLoad != widget.spinOnLoad ||
+        oldWidget.animate != widget.animate) {
+      _disposeControllers();
+      _syncControllers();
+    }
+  }
+
+  void _syncControllers() {
+    if (widget.continuousSpin) {
+      _spinCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 4200),
+      )..repeat();
+    } else if (widget.spinOnLoad) {
+      _spinCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1650),
+      )..forward();
+    }
+
+    if (widget.animate && !widget.continuousSpin) {
+      _floatCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 3400),
+      )..repeat(reverse: true);
+    }
+  }
+
+  void _disposeControllers() {
+    _spinCtrl?.dispose();
+    _spinCtrl = null;
+    _floatCtrl?.dispose();
+    _floatCtrl = null;
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _disposeControllers();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final baseImage = Image.asset(
+      widget.rank.assetPath,
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, __, ___) => SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: Icon(
+          Icons.shield_outlined,
+          size: widget.size * 0.55,
+          color: widget.rank.accent,
+        ),
+      ),
+    );
+
+    if (_spinCtrl == null && _floatCtrl == null) return baseImage;
+
+    final merged = Listenable.merge([
+      if (_spinCtrl != null) _spinCtrl!,
+      if (_floatCtrl != null) _floatCtrl!,
+    ]);
+
     return AnimatedBuilder(
-      animation: _ctrl,
+      animation: merged,
       builder: (_, child) {
-        final dy = -2.2 + 4.4 * Curves.easeInOutSine.transform(_ctrl.value);
-        return Transform.translate(offset: Offset(0, dy), child: child);
+        double angleY = 0.0;
+        if (_spinCtrl != null) {
+          if (widget.continuousSpin) {
+            angleY = _spinCtrl!.value * math.pi * 2;
+          } else {
+            // One crisp full showcase rotation settling cleanly at front-facing 0°
+            angleY = Curves.easeOutCubic.transform(_spinCtrl!.value) *
+                math.pi *
+                2;
+          }
+        }
+        final dy = _floatCtrl != null
+            ? (-2.0 + 4.0 * Curves.easeInOutSine.transform(_floatCtrl!.value))
+            : 0.0;
+
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0014)
+              ..rotateY(angleY),
+            child: child,
+          ),
+        );
       },
-      child: widget.child,
+      child: baseImage,
     );
   }
 }
