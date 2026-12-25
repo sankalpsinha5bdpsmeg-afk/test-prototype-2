@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/models/study_models.dart';
 
@@ -21,7 +22,9 @@ class WeeklyGoalRings extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final track = isDark ? AppColors.darkDivider : AppColors.lightDivider;
+    final track = isDark
+        ? Colors.white.withAlpha(34)
+        : Colors.black.withAlpha(24);
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
@@ -30,13 +33,20 @@ class WeeklyGoalRings extends StatelessWidget {
       children: List.generate(days.length, (i) {
         final d = days[i];
         final isSelected = i == selectedIndex;
-        final double ratio = goalHours <= 0
+        final double rawRatio = goalHours <= 0
             ? 0.0
             : (d.focusHours / goalHours).clamp(0.0, 1.0).toDouble();
+        // Ensure even a short 1–2 min focus block draws a visible progress arc
+        final double visualRatio =
+            (d.focusHours > 0 && rawRatio < 0.04) ? 0.04 : rawRatio;
 
         return Expanded(
           child: GestureDetector(
-            onTap: () => onSelect(i),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onSelect(i);
+            },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
@@ -44,7 +54,7 @@ class WeeklyGoalRings extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 8),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? accent.withAlpha(isDark ? 34 : 26)
+                    ? accent.withAlpha(isDark ? 36 : 26)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
               ),
@@ -61,13 +71,13 @@ class WeeklyGoalRings extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   SizedBox(
-                    width: 30,
-                    height: 30,
+                    width: 32,
+                    height: 32,
                     child: CustomPaint(
                       painter: _MiniRingPainter(
-                        progress: ratio,
+                        progress: visualRatio,
                         trackColor: track,
-                        activeColor: ratio >= 1.0 ? AppColors.gold : accent,
+                        activeColor: rawRatio >= 1.0 ? AppColors.gold : accent,
                       ),
                       child: Center(
                         child: Text(
@@ -105,33 +115,35 @@ class _MiniRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
-    final r = size.shortestSide / 2 - 2.2;
+    final r = size.shortestSide / 2 - 2.3;
     canvas.drawCircle(
       c,
       r,
       Paint()
         ..color = trackColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6,
+        ..strokeWidth = 2.8,
     );
     if (progress > 0) {
       canvas.drawArc(
         Rect.fromCircle(center: c, radius: r),
         -math.pi / 2,
-        math.pi * 2 * progress,
+        math.pi * 2 * progress.clamp(0.0, 1.0).toDouble(),
         false,
         Paint()
           ..color = activeColor
           ..style = PaintingStyle.stroke
           ..strokeCap = StrokeCap.round
-          ..strokeWidth = 2.8,
+          ..strokeWidth = 3.0,
       );
     }
   }
 
   @override
   bool shouldRepaint(covariant _MiniRingPainter old) =>
-      old.progress != progress || old.activeColor != activeColor;
+      old.progress != progress ||
+      old.activeColor != activeColor ||
+      old.trackColor != trackColor;
 }
 
 class FocusVsScreenChart extends StatefulWidget {
@@ -201,6 +213,7 @@ class _FocusVsScreenChartState extends State<FocusVsScreenChart> {
         LayoutBuilder(
           builder: (context, constraints) {
             return GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTapDown: (d) =>
                   _updateHover(d.localPosition, constraints.maxWidth),
               onHorizontalDragUpdate: (d) =>
