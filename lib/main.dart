@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/theme/app_theme.dart';
 import 'package:riodart/features/onboarding/screens/splash_screen.dart';
+import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
 
 final ValueNotifier<bool> adsReadyNotifier = ValueNotifier<bool>(false);
@@ -27,6 +28,7 @@ void main() {
       try {
         await MobileAds.instance.initialize();
         adsReadyNotifier.value = true;
+        AdService.warmUp();
       } catch (e) {
         debugPrint('AdMob init skipped: $e');
       }
@@ -74,7 +76,7 @@ class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
         animation: _appState,
         builder: (context, _) {
           return MaterialApp(
-            title: 'RioDart',
+            title: 'Riodart',
             debugShowCheckedModeBanner: false,
             scrollBehavior: const ParabolicScrollBehavior(),
             theme: AppTheme.lightTheme(),
