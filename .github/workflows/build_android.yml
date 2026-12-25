@@ -43,7 +43,7 @@ jobs:
             mv lib/main.dart.bak lib/main.dart
           fi
 
-      - name: Configure com.darkvoyagerlabs.riodart, AlarmManager, Native Bridge, Notifications, NativeAdFactory, Audio, Swords & SVGs
+      - name: Configure com.darkvoyagerlabs.riodart, AlarmManager, Native Bridge, Notifications, NativeAdFactory, Audio, Swords & Exact SVGs
         run: |
           python3 - << 'PYEOF'
           from collections import deque
@@ -53,6 +53,7 @@ jobs:
           import re
           import shutil
           import subprocess
+          import sys
           from PIL import Image, ImageDraw
 
           NEW_PKG = "com.darkvoyagerlabs.riodart"
@@ -2388,69 +2389,179 @@ jobs:
               else:
                   print("WARNING: Sword asset not found in repo:", sname)
 
-          # 6. Rasterize SVG logos + launcher icons
-          def render_fallback(dark=True):
+          # 6. Rasterize exact uploaded SVG logos only (no fallback drawings) + Adaptive & Legacy Icons
+          def find_svg(svg_name):
+              target_lower = svg_name.lower()
+              for cand in [
+                  os.path.join("assets/images", svg_name),
+                  os.path.join("assets", svg_name),
+                  svg_name,
+              ]:
+                  if os.path.isfile(cand):
+                      return cand
+              skip_dirs = {".git", "android", "build", ".dart_tool", "ios"}
+              for root, dirs, files in os.walk("."):
+                  dirs[:] = [d for d in dirs if d not in skip_dirs]
+                  for fname in files:
+                      if fname.lower() == target_lower:
+                          return os.path.join(root, fname)
+              return None
+
+          def strip_opaque_rect_if_needed(im):
+              w, h = im.size
+              px = im.load()
+              corners = [px[2, 2], px[w - 3, 2], px[2, h - 3], px[w - 3, h - 3]]
+              if min(c[3] for c in corners) < 25:
+                  return im
+              br = sorted(c[0] for c in corners)[1]
+              bg = sorted(c[1] for c in corners)[1]
+              bb = sorted(c[2] for c in corners)[1]
+
+              def dist(r, g, b):
+                  return math.sqrt((r - br) ** 2 + (g - bg) ** 2 + (b - bb) ** 2)
+
+              visited = [[False] * w for _ in range(h)]
+              q = deque()
+              for x in range(w):
+                  q.append((x, 0))
+                  q.append((x, h - 1))
+              for y in range(h):
+                  q.append((0, y))
+                  q.append((w - 1, y))
+
+              # Tight threshold preserves light #EEF1F6 outer ring (~23.8 away from #FFFFFF)
+              thresh = 8.0
+              feather_max = 16.0
+              while q:
+                  x, y = q.popleft()
+                  if visited[y][x]:
+                      continue
+                  visited[y][x] = True
+                  r, g, b, a = px[x, y]
+                  d = dist(r, g, b)
+                  if d <= thresh:
+                      px[x, y] = (r, g, b, 0)
+                      if x > 0 and not visited[y][x - 1]:
+                          q.append((x - 1, y))
+                      if x + 1 < w and not visited[y][x + 1]:
+                          q.append((x + 1, y))
+                      if y > 0 and not visited[y - 1][x]:
+                          q.append((x, y - 1))
+                      if y + 1 < h and not visited[y + 1][x]:
+                          q.append((x, y + 1))
+                  elif d <= feather_max:
+                      alpha = int(((d - thresh) / (feather_max - thresh)) * 255)
+                      px[x, y] = (r, g, b, min(a, alpha))
+              return im
+
+          def load_exact_logo_svg(svg_name, out_png):
+              svg_path = find_svg(svg_name)
+              if not svg_path:
+                  print(f"ERROR: Required logo SVG not found in repository: {svg_name}", file=sys.stderr)
+                  raise SystemExit(1)
+              tmp_png = out_png + ".tmp.png"
+              subprocess.run(
+                  ["rsvg-convert", "-w", "1024", "-h", "1024", svg_path, "-o", tmp_png],
+                  check=True,
+              )
+              im = Image.open(tmp_png).convert("RGBA")
+              os.remove(tmp_png)
+              im = strip_opaque_rect_if_needed(im)
+
+              bbox = im.getbbox()
+              if bbox:
+                  cropped = im.crop(bbox)
+                  cw, ch = cropped.size
+                  side = max(cw, ch)
+                  pad = int(side * 0.06)
+                  canvas_sz = side + pad * 2
+                  sq = Image.new("RGBA", (canvas_sz, canvas_sz), (0, 0, 0, 0))
+                  sq.alpha_composite(cropped, ((canvas_sz - cw) // 2, (canvas_sz - ch) // 2))
+                  im = sq
+              im.resize((512, 512), Image.LANCZOS).save(out_png, "PNG")
+              print(f"Rasterized exact SVG: {svg_path} -> {out_png}")
+              return im
+
+          def compose_legacy_icon(fg_img, bg_rgba, round_mask=False):
               sz = 512
-              outer = (238, 241, 246, 255) if dark else (28, 42, 58, 255)
-              inner = (188, 228, 205, 255) if dark else (42, 157, 143, 255)
-              coral = (244, 67, 54, 255) if dark else (224, 82, 59, 255)
-              im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-              d = ImageDraw.Draw(im)
-              cx, cy = int(sz * 0.47), int(sz * 0.53)
-              r1, r2, r3 = int(sz * 0.34), int(sz * 0.21), int(sz * 0.095)
-              d.arc([cx - r1, cy - r1, cx + r1, cy + r1], start=352, end=284, fill=outer, width=30)
-              d.arc([cx - r2, cy - r2, cx + r2, cy + r2], start=356, end=276, fill=inner, width=28)
-              d.ellipse([cx - r3, cy - r3, cx + r3, cy + r3], fill=coral)
-              d.line([(cx, cy), (int(sz * 0.76), int(sz * 0.24))], fill=coral, width=24)
-              d.polygon([
-                  (int(sz * 0.67), int(sz * 0.20)),
-                  (int(sz * 0.84), int(sz * 0.08)),
-                  (int(sz * 0.83), int(sz * 0.19)),
-                  (int(sz * 0.92), int(sz * 0.20)),
-                  (int(sz * 0.80), int(sz * 0.33)),
-                  (int(sz * 0.71), int(sz * 0.27)),
-              ], fill=coral)
-              return im
-
-          def load_logo(svg_name, out_png, dark):
-              svg_path = os.path.join("assets/images", svg_name)
-              if os.path.exists(svg_path):
-                  try:
-                      subprocess.run(["rsvg-convert", "-w", "512", "-h", "512", svg_path, "-o", out_png], check=True)
-                      print("Rasterized SVG:", svg_path)
-                      return Image.open(out_png).convert("RGBA")
-                  except Exception as ex:
-                      print("rsvg fallback triggered for", svg_path, ex)
-              im = render_fallback(dark=dark)
-              im.save(out_png, "PNG")
-              return im
-
-          def compose_launcher(fg_img, bg_rgba):
-              canvas = Image.new("RGBA", (512, 512), bg_rgba)
-              scaled = fg_img.resize((384, 384), Image.LANCZOS)
-              canvas.alpha_composite(scaled, (64, 64))
+              canvas = Image.new("RGBA", (sz, sz), bg_rgba)
+              fg_sz = int(sz * 0.76)
+              scaled = fg_img.resize((fg_sz, fg_sz), Image.LANCZOS)
+              canvas.alpha_composite(scaled, ((sz - fg_sz) // 2, (sz - fg_sz) // 2))
+              if round_mask:
+                  mask = Image.new("L", (sz, sz), 0)
+                  ImageDraw.Draw(mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+                  out = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+                  out.paste(canvas, (0, 0), mask)
+                  return out
               return canvas
 
-          dark_fg = load_logo("app-logo-for-dark-backgrounds.svg", "assets/images/logo_dark.png", True)
-          light_fg = load_logo("app-logo-for-light-backgrounds.svg", "assets/images/logo_light.png", False)
-          dark_icon = compose_launcher(dark_fg, (9, 17, 22, 255))
-          light_icon = compose_launcher(light_fg, (245, 246, 243, 255))
+          def compose_adaptive_fg(fg_img):
+              sz = 432  # 108dp * 4
+              canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              fg_sz = int(sz * 0.52)  # Keeps outer arc & dart tail inside 66dp safe zone
+              scaled = fg_img.resize((fg_sz, fg_sz), Image.LANCZOS)
+              canvas.alpha_composite(scaled, ((sz - fg_sz) // 2, (sz - fg_sz) // 2))
+              return canvas
+
+          # Dark theme icon -> white-lined SVG on dark obsidian background
+          dark_fg = load_exact_logo_svg("app-logo-for-dark-backgrounds.svg", "assets/images/logo_dark.png")
+          # Light theme icon -> black-lined SVG on clean white background
+          light_fg = load_exact_logo_svg("app-logo-for-light-backgrounds.svg", "assets/images/logo_light.png")
+
+          dark_bg_rgba = (9, 17, 22, 255)      # #091116
+          light_bg_rgba = (255, 255, 255, 255) # #FFFFFF
+
+          drawable_nodpi = "android/app/src/main/res/drawable-nodpi"
+          os.makedirs(drawable_nodpi, exist_ok=True)
+          compose_adaptive_fg(dark_fg).save(f"{drawable_nodpi}/ic_launcher_dark_fg.png", "PNG")
+          compose_adaptive_fg(light_fg).save(f"{drawable_nodpi}/ic_launcher_light_fg.png", "PNG")
+
+          values_dir = "android/app/src/main/res/values"
+          os.makedirs(values_dir, exist_ok=True)
+          with open(f"{values_dir}/ic_launcher_colors.xml", "w") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<resources>\n'
+                  '    <color name="ic_launcher_dark_bg">#091116</color>\n'
+                  '    <color name="ic_launcher_light_bg">#FFFFFF</color>\n'
+                  '</resources>\n'
+              )
 
           anydpi = "android/app/src/main/res/mipmap-anydpi-v26"
           if os.path.isdir(anydpi):
               shutil.rmtree(anydpi)
+          os.makedirs(anydpi, exist_ok=True)
+
+          def write_adaptive_xml(name, bg_color_name, fg_drawable_name):
+              with open(f"{anydpi}/{name}.xml", "w") as f:
+                  f.write(
+                      '<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                      f'    <background android:drawable="@color/{bg_color_name}"/>\n'
+                      f'    <foreground android:drawable="@drawable/{fg_drawable_name}"/>\n'
+                      '</adaptive-icon>\n'
+                  )
+
+          for n in ("ic_launcher", "ic_launcher_round", "ic_launcher_dark", "ic_launcher_dark_round"):
+              write_adaptive_xml(n, "ic_launcher_dark_bg", "ic_launcher_dark_fg")
+          for n in ("ic_launcher_light", "ic_launcher_light_round"):
+              write_adaptive_xml(n, "ic_launcher_light_bg", "ic_launcher_light_fg")
+
+          dark_sq = compose_legacy_icon(dark_fg, dark_bg_rgba, round_mask=False)
+          dark_rd = compose_legacy_icon(dark_fg, dark_bg_rgba, round_mask=True)
+          light_sq = compose_legacy_icon(light_fg, light_bg_rgba, round_mask=False)
+          light_rd = compose_legacy_icon(light_fg, light_bg_rgba, round_mask=True)
 
           for folder, sz in {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}.items():
               out_dir = f"android/app/src/main/res/{folder}"
               os.makedirs(out_dir, exist_ok=True)
-              d_rs = dark_icon.resize((sz, sz), Image.LANCZOS)
-              l_rs = light_icon.resize((sz, sz), Image.LANCZOS)
-              d_rs.save(f"{out_dir}/ic_launcher.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_round.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_dark.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_dark_round.png", "PNG")
-              l_rs.save(f"{out_dir}/ic_launcher_light.png", "PNG")
-              l_rs.save(f"{out_dir}/ic_launcher_light_round.png", "PNG")
+              dark_sq.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher.png", "PNG")
+              dark_rd.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_round.png", "PNG")
+              dark_sq.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_dark.png", "PNG")
+              dark_rd.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_dark_round.png", "PNG")
+              light_sq.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_light.png", "PNG")
+              light_rd.resize((sz, sz), Image.LANCZOS).save(f"{out_dir}/ic_launcher_light_round.png", "PNG")
           PYEOF
 
       - name: Install dependencies
