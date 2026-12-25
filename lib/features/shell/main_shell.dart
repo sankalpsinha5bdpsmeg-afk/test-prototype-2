@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import 'package:riodart/features/settings/settings_screen.dart';
 import 'package:riodart/features/youtube/screens/youtube_hub_screen.dart';
 import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
+import 'package:riodart/services/sword_engine.dart';
+import 'package:riodart/widgets/sword_emblem.dart';
 
 class MainShell extends StatelessWidget {
   const MainShell({super.key});
@@ -44,6 +47,7 @@ class MainShell extends StatelessWidget {
     final idx = state.currentDestination.index.clamp(0, pages.length - 1);
     final isFullscreenTimer =
         state.overlayMode == TimerOverlayMode.fullscreen;
+    final celebrationRank = state.pendingSwordCelebration;
 
     return Scaffold(
       extendBody: true,
@@ -132,6 +136,11 @@ class MainShell extends StatelessWidget {
                 ),
               ),
             ),
+          if (celebrationRank != null)
+            _SwordCelebrationOverlay(
+              rank: celebrationRank,
+              onDismiss: state.dismissSwordCelebration,
+            ),
         ],
       ),
     );
@@ -144,4 +153,184 @@ class _NavItem {
   final String label;
 
   const _NavItem(this.dest, this.icon, this.label);
+}
+
+class _SwordCelebrationOverlay extends StatefulWidget {
+  final SwordRank rank;
+  final VoidCallback onDismiss;
+
+  const _SwordCelebrationOverlay({
+    required this.rank,
+    required this.onDismiss,
+  });
+
+  @override
+  State<_SwordCelebrationOverlay> createState() =>
+      _SwordCelebrationOverlayState();
+}
+
+class _SwordCelebrationOverlayState extends State<_SwordCelebrationOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _burst;
+
+  @override
+  void initState() {
+    super.initState();
+    HapticFeedback.heavyImpact();
+    _burst = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _burst.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rank = widget.rank;
+    return Positioned.fill(
+      child: Material(
+        color: Colors.transparent,
+        child: Stack(
+          children: [
+            BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: Container(color: Colors.black.withAlpha(196)),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _burst,
+                  builder: (_, __) => CustomPaint(
+                    painter: _SparkBurstPainter(
+                      progress: _burst.value,
+                      accent: rank.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 26),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+                    decoration: BoxDecoration(
+                      color: AppColors.darkSurface,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'NEW SWORD UNLOCKED',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 2.0,
+                            color: rank.accent,
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        SwordEmblem(
+                          rank: rank,
+                          size: 136,
+                          animate: false,
+                          continuousSpin: true,
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          'Lv ${rank.level} · ${rank.name}',
+                          style: const TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.darkTextPrimary,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          rank.title,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: rank.accent,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          rank.perkSummary,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.darkTextSecondary,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: widget.onDismiss,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: rank.accent,
+                              foregroundColor: const Color(0xFF0A1418),
+                            ),
+                            child: const Text('Claim & Continue'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SparkBurstPainter extends CustomPainter {
+  final double progress;
+  final Color accent;
+
+  const _SparkBurstPainter({
+    required this.progress,
+    required this.accent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height * 0.44);
+    final p = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0).toDouble());
+    final fade = (1.0 - (progress * 0.85)).clamp(0.0, 1.0).toDouble();
+    final maxR = math.min(size.width, size.height) * 0.48;
+    const count = 24;
+
+    for (int i = 0; i < count; i++) {
+      final angle = (i / count) * math.pi * 2;
+      final speed = (i.isEven ? 1.0 : 0.68);
+      final r = 30.0 + maxR * p * speed;
+      final pos = Offset(c.dx + math.cos(angle) * r, c.dy + math.sin(angle) * r);
+      final color = i % 3 == 0
+          ? AppColors.gold
+          : (i % 3 == 1 ? accent : AppColors.darkMint);
+      canvas.drawCircle(
+        pos,
+        (i.isEven ? 4.2 : 2.8) * (1.0 - p * 0.45),
+        Paint()..color = color.withAlpha((fade * 220).round()),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparkBurstPainter old) =>
+      old.progress != progress;
 }
