@@ -80,7 +80,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             ),
             const SizedBox(height: 10),
 
-            // Larger, prominent "Your Position" card
             if (me != null) ...[
               Container(
                 padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
@@ -139,9 +138,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         ],
                       ),
                     ),
+                    // Rotating sword strictly for the current user
                     SwordEmblem(
                       rank: state.swordEvaluation.currentRank,
                       size: 68,
+                      animate: false,
+                      continuousSpin: true,
                     ),
                   ],
                 ),
@@ -189,7 +191,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 ),
               )
             else ...[
-              // Thinner rank rows: zero tags under names, bigger study time, sword on absolute right
               ...rows.map((r) {
                 final sword = _swordForSeconds(r.totalFocusSeconds);
                 return Padding(
@@ -241,7 +242,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        SwordEmblem(rank: sword, size: 34, animate: false),
+                        // Rotating sword ONLY for the signed-in user
+                        SwordEmblem(
+                          rank: sword,
+                          size: 34,
+                          animate: false,
+                          continuousSpin: r.isCurrentUser,
+                        ),
                       ],
                     ),
                   ),
