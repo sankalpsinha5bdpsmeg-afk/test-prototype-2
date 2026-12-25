@@ -4,10 +4,18 @@ import 'package:riodart/models/study_models.dart';
 typedef InstalledAppList = List<InstalledAppEntry>;
 typedef DailyUsageList = List<DailyUsageNative>;
 
+class PickedTextMaterial {
+  final String name;
+  final String content;
+
+  const PickedTextMaterial({required this.name, required this.content});
+}
+
 class NativeBridge {
   NativeBridge._();
 
-  static const MethodChannel _ch = MethodChannel('com.riodart/native');
+  static const MethodChannel _ch =
+      MethodChannel('com.darkvoyagerlabs.riodart/native');
 
   static Future<bool> hasUsagePermission() async {
     try {
@@ -43,6 +51,21 @@ class NativeBridge {
           true;
     } catch (_) {
       return true;
+    }
+  }
+
+  static Future<PickedTextMaterial?> pickTextMaterial() async {
+    try {
+      final raw = await _ch.invokeMapMethod<String, dynamic>('pickTextMaterial');
+      if (raw == null) return null;
+      final content = raw['content']?.toString() ?? '';
+      if (content.trim().isEmpty) return null;
+      return PickedTextMaterial(
+        name: raw['name']?.toString() ?? 'notes.txt',
+        content: content,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
