@@ -607,7 +607,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 22),
 
-          // APP BLOCKER (Moved from IDNFLS into Settings)
           const _IosSectionHeader('App Blocker'),
           _IosGroupedCard(
             rows: [
@@ -846,6 +845,13 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Notifications',
                 trailingText: state.hasNotificationPermission ? 'On' : 'Off',
                 onTap: state.requestNotificationAccess,
+              ),
+              _IosNavRow(
+                icon: Icons.alarm_rounded,
+                badgeColor: const Color(0xFFFF9500),
+                title: 'Exact Alarms',
+                trailingText: state.hasExactAlarmPermission ? 'On' : 'Off',
+                onTap: state.requestExactAlarmAccess,
               ),
               _IosNavRow(
                 icon: Icons.cloud_upload_rounded,
