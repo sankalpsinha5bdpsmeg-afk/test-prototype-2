@@ -45,6 +45,20 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  static Future<bool> hasExactAlarmPermission() async {
+    try {
+      return await _ch.invokeMethod<bool>('hasExactAlarmPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openExactAlarmSettings() async {
+    try {
+      await _ch.invokeMethod<void>('openExactAlarmSettings');
+    } catch (_) {}
+  }
+
   static Future<bool> hasNotificationPermission() async {
     try {
       return await _ch.invokeMethod<bool>('hasNotificationPermission') ?? true;
@@ -60,6 +74,38 @@ class NativeBridge {
     } catch (_) {
       return true;
     }
+  }
+
+  static Future<void> scheduleSessionAlarms(String scheduleJson) async {
+    try {
+      await _ch.invokeMethod<void>('scheduleSessionAlarms', {
+        'scheduleJson': scheduleJson,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> cancelSessionAlarms() async {
+    try {
+      await _ch.invokeMethod<void>('cancelSessionAlarms');
+    } catch (_) {}
+  }
+
+  static Future<void> firePhaseTransition({
+    required String runId,
+    required int index,
+    required String kind,
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await _ch.invokeMethod<void>('firePhaseTransition', {
+        'runId': runId,
+        'index': index,
+        'kind': kind,
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
   }
 
   static Future<void> showBreakNotification({
