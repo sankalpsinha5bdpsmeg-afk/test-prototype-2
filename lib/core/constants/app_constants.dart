@@ -38,10 +38,14 @@ class AppColors {
 class AppConstants {
   AppConstants._();
 
-  // Optional backend yt-dlp extraction endpoint passed at build time via --dart-define=YTDLP_API_URL=...
-  static const String ytdlpApiUrl = String.fromEnvironment('YTDLP_API_URL');
+  static const String packageId = 'com.darkvoyagerlabs.riodart';
+  static const String studioLabel = 'DARKVOYAGER LABS';
 
-  // Official Google Mobile Ads TEST unit IDs for development/testing (swap with live IDs before Play release)
+  // Optional backend endpoints passed via --dart-define at build time
+  static const String ytdlpApiUrl = String.fromEnvironment('YTDLP_API_URL');
+  static const String gameAiUrl = String.fromEnvironment('GAME_AI_URL');
+
+  // Official Google Mobile Ads TEST unit IDs for development/testing
   static const String androidBannerAdUnitId =
       'ca-app-pub-3940256099942544/6300978111';
   static const String androidNativeAdUnitId =
