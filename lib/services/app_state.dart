@@ -356,12 +356,17 @@ class AppState extends ChangeNotifier {
     'Dec',
   ];
 
+  DateTime _dayAtOffset(int daysAgo) {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day - daysAgo);
+  }
+
   String _dateKey(DateTime dt) =>
       '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
   String _weekKey(DateTime dt) {
-    final monday = dt.subtract(Duration(days: dt.weekday - 1));
-    return _dateKey(DateTime(monday.year, monday.month, monday.day));
+    final monday = DateTime(dt.year, dt.month, dt.day - (dt.weekday - 1));
+    return _dateKey(monday);
   }
 
   String _todayKey() => _dateKey(DateTime.now());
@@ -463,6 +468,72 @@ class AppState extends ChangeNotifier {
       hour: 19,
       minute: 0,
     ));
+  }
+
+  void _syncDailyStatsFromLocalLedger() {
+    final ledgerSecs = <String, int>{};
+    final ledgerCount = <String, int>{};
+    for (final s in _sessionLedger) {
+      if (s.userId != _activeUserId) continue;
+      final k = _dateKey(s.startedAtUtc.toLocal());
+      ledgerSecs[k] = (ledgerSecs[k] ?? 0) + s.durationSeconds;
+      if (s.completed) {
+        ledgerCount[k] = (ledgerCount[k] ?? 0) + 1;
+      }
+    }
+    ledgerSecs.forEach((k, secs) {
+      if (secs > (_dailyFocusSeconds[k] ?? 0)) {
+        _dailyFocusSeconds[k] = secs;
+      }
+    });
+    ledgerCount.forEach((k, cnt) {
+      if (cnt > (_dailySessions[k] ?? 0)) {
+        _dailySessions[k] = cnt;
+      }
+    });
+  }
+
+  Future<void> _mergeFocusHistoryFromSupabase(String userId) async {
+    try {
+      final remoteSessions =
+          await AuthService.fetchRecentFocusSessions(userId, days: 28);
+      if (_activeUserId != userId) return;
+
+      final combinedSecs = <String, int>{};
+      final combinedCount = <String, int>{};
+      final remoteIds = <String>{};
+
+      for (final s in remoteSessions) {
+        if (s.id.isNotEmpty) remoteIds.add(s.id);
+        final k = _dateKey(s.startedAtUtc.toLocal());
+        combinedSecs[k] = (combinedSecs[k] ?? 0) + s.durationSeconds;
+        if (s.completed) {
+          combinedCount[k] = (combinedCount[k] ?? 0) + 1;
+        }
+      }
+
+      // Include unsynced local ledger entries without double-counting remote rows
+      for (final local in _sessionLedger) {
+        if (local.userId != userId || local.synced) continue;
+        if (local.id.isNotEmpty && remoteIds.contains(local.id)) continue;
+        final k = _dateKey(local.startedAtUtc.toLocal());
+        combinedSecs[k] = (combinedSecs[k] ?? 0) + local.durationSeconds;
+        if (local.completed) {
+          combinedCount[k] = (combinedCount[k] ?? 0) + 1;
+        }
+      }
+
+      combinedSecs.forEach((k, secs) {
+        if (secs > (_dailyFocusSeconds[k] ?? 0)) {
+          _dailyFocusSeconds[k] = secs;
+        }
+      });
+      combinedCount.forEach((k, cnt) {
+        if (cnt > (_dailySessions[k] ?? 0)) {
+          _dailySessions[k] = cnt;
+        }
+      });
+    } catch (_) {}
   }
 
   String _phaseLabelForSegment(int idx) {
@@ -660,6 +731,8 @@ class AppState extends ChangeNotifier {
             '')
         .toString()
         .trim();
+    final metaParent =
+        (user.userMetadata?['parent_email']?.toString() ?? '').trim();
 
     account = UserAccount(
       userId: user.id,
@@ -667,6 +740,7 @@ class AppState extends ChangeNotifier {
       displayName: metaName.length >= 2
           ? metaName.substring(0, math.min(24, metaName.length))
           : '',
+      parentEmail: AuthService.isValidEmail(metaParent) ? metaParent : '',
       isSignedIn: true,
       isGoogleAuth: provider == 'google',
     );
@@ -730,12 +804,43 @@ class AppState extends ChangeNotifier {
         }
       }
 
+      // Restore parent email across logins/reinstalls (user_metadata -> profiles -> onboarding -> local)
+      final metaParent = await AuthService.fetchUserMetadataParentEmail();
+      if (_activeUserId != userId) return;
+      final profileParent = (profile?['parent_email']?.toString() ?? '').trim();
+      final obParent = (ob?['parent_email']?.toString() ?? '').trim();
+      final localParent = account.parentEmail.trim();
+      final resolvedParent = [
+        metaParent,
+        profileParent,
+        obParent,
+        localParent,
+      ].firstWhere(
+        (e) => AuthService.isValidEmail(e),
+        orElse: () => '',
+      );
+      if (resolvedParent.isNotEmpty) {
+        account = account.copyWith(parentEmail: resolvedParent);
+        // Backfill to user_metadata if an older build stored it only locally
+        if (!AuthService.isValidEmail(metaParent)) {
+          unawaited(AuthService.saveParentEmail(
+            userId: userId,
+            parentEmail: resolvedParent,
+          ));
+        }
+      }
+
       final stats = await AuthService.fetchUserStats(userId);
       if (_activeUserId != userId) return;
       if (stats != null) {
         _remoteFocusSeconds = stats.totalFocusSeconds;
         _remoteCompletedBlocks = stats.completedBlocks;
       }
+
+      // Restore daily focus breakdown for Weekly Rhythm & 14-day chart
+      await _mergeFocusHistoryFromSupabase(userId);
+      if (_activeUserId != userId) return;
+
       _checkSwordMilestone(seedOnly: _lastCelebratedSwordLevel <= 0);
       await _saveUserToDisk();
     } catch (_) {}
@@ -922,6 +1027,7 @@ class AppState extends ChangeNotifier {
         _remoteFocusSeconds = stats.totalFocusSeconds;
         _remoteCompletedBlocks = stats.completedBlocks;
       }
+      await _mergeFocusHistoryFromSupabase(_activeUserId);
       _checkSwordMilestone();
       _scheduleSwordReminder();
       unawaited(syncPendingForceExits());
@@ -1007,6 +1113,7 @@ class AppState extends ChangeNotifier {
     StringList? initialBlockedPackages,
   }) async {
     final cleanName = displayName.trim();
+    final cleanParent = parentEmail.trim();
     final birthYear =
         birthDob.trim().isNotEmpty ? parseBirthYearFromDob(birthDob) : 2008;
 
@@ -1031,7 +1138,7 @@ class AppState extends ChangeNotifier {
       birthYear: birthYear,
       currentClass: currentClass,
       board: board,
-      parentEmail: parentEmail.trim(),
+      parentEmail: cleanParent,
     );
 
     _configureDefaultPomodoro(blockCount: selectedBlockCount);
@@ -1060,6 +1167,12 @@ class AppState extends ChangeNotifier {
           dailyGoalHours: dailyGoalHours,
           studyPlan: plan.index,
         );
+        if (AuthService.isValidEmail(cleanParent)) {
+          await AuthService.saveParentEmail(
+            userId: _activeUserId,
+            parentEmail: cleanParent,
+          );
+        }
       } catch (_) {}
       await refreshLeaderboard();
     }
@@ -1095,10 +1208,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> updateParentEmail(String parentEmail) async {
-    account = account.copyWith(parentEmail: parentEmail.trim());
+  Future<bool> updateParentEmail(String parentEmail) async {
+    final clean = parentEmail.trim();
+    account = account.copyWith(parentEmail: clean);
     await _saveUserToDisk();
     _safeNotify();
+    if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
+      return AuthService.saveParentEmail(
+        userId: _activeUserId,
+        parentEmail: clean,
+      );
+    }
+    return false;
   }
 
   Future<void> signOut() async {
@@ -1210,7 +1331,7 @@ class AppState extends ChangeNotifier {
   int get totalCompletedSessions =>
       _dailySessions.values.fold(0, (a, b) => a + b);
 
-  int get currentStreak => _computeCurrentStreak(DateTime.now());
+  int get currentStreak => _computeCurrentStreak(_dayAtOffset(0));
 
   int get bestFocusStreak => _computeBestStreak(
         _dailySessions.keys
@@ -1273,10 +1394,10 @@ class AppState extends ChangeNotifier {
         totalXp: totalXp,
       );
 
-  int _computeCurrentStreak(DateTime now) {
+  int _computeCurrentStreak(DateTime today) {
     int streak = 0;
     for (int i = 0; i < 365; i++) {
-      final k = _dateKey(now.subtract(Duration(days: i)));
+      final k = _dateKey(DateTime(today.year, today.month, today.day - i));
       final active =
           (_dailyFocusSeconds[k] ?? 0) >= 60 || (_dailySessions[k] ?? 0) > 0;
       if (active) {
@@ -1314,9 +1435,8 @@ class AppState extends ChangeNotifier {
   }
 
   List<DayStudyStats> get weeklyStats {
-    final now = DateTime.now();
     return List.generate(7, (i) {
-      final date = now.subtract(Duration(days: 6 - i));
+      final date = _dayAtOffset(6 - i);
       final key = _dateKey(date);
       final focusH = (_dailyFocusSeconds[key] ?? 0) / 3600.0;
       final totalH = (_dailyTotalScreenMs[key] ?? 0) / 3600000.0;
@@ -1341,14 +1461,13 @@ class AppState extends ChangeNotifier {
     final idx = selectedDayIndex.clamp(0, 6);
     if (idx == 6) return 'Today';
     if (idx == 5) return 'Yesterday';
-    final date = DateTime.now().subtract(Duration(days: 6 - idx));
+    final date = _dayAtOffset(6 - idx);
     return '${_weekdayNames[date.weekday - 1]}, ${_monthNames[date.month - 1]} ${date.day}';
   }
 
   List<PerformancePoint> get performanceData {
-    final now = DateTime.now();
     return List.generate(14, (i) {
-      final date = now.subtract(Duration(days: 13 - i));
+      final date = _dayAtOffset(13 - i);
       final key = _dateKey(date);
       final focusH = (_dailyFocusSeconds[key] ?? 0) / 3600.0;
       final totalH = (_dailyTotalScreenMs[key] ?? 0) / 3600000.0;
@@ -1363,8 +1482,7 @@ class AppState extends ChangeNotifier {
   }
 
   int get selectedDayFocusSeconds {
-    final date =
-        DateTime.now().subtract(Duration(days: 6 - selectedDayIndex.clamp(0, 6)));
+    final date = _dayAtOffset(6 - selectedDayIndex.clamp(0, 6));
     return _dailyFocusSeconds[_dateKey(date)] ?? 0;
   }
 
@@ -1561,12 +1679,18 @@ class AppState extends ChangeNotifier {
         } else {
           final finishedIdx = currentSegmentIndex;
           final seg = currentSegment;
+          final segDayKey = activeSegmentStartEpochMs > 0
+              ? _dateKey(
+                  DateTime.fromMillisecondsSinceEpoch(activeSegmentStartEpochMs)
+                      .toLocal(),
+                )
+              : today;
           if (!seg.isBreak) {
             final leftover = math.max(0, segmentRemainingSeconds);
             totalStudySeconds += leftover;
-            _dailyFocusSeconds[today] =
-                (_dailyFocusSeconds[today] ?? 0) + leftover;
-            _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
+            _dailyFocusSeconds[segDayKey] =
+                (_dailyFocusSeconds[segDayKey] ?? 0) + leftover;
+            _dailySessions[segDayKey] = (_dailySessions[segDayKey] ?? 0) + 1;
             completedStudyBlocksTotal++;
             completedAny = true;
             if (activeSegmentStartEpochMs > 0) {
@@ -1589,10 +1713,10 @@ class AppState extends ChangeNotifier {
                     blockedPackages: selectedBlockedPackages,
                   )
                 : false;
-            if (_dailyCleanFocus[today] == null) {
-              _dailyCleanFocus[today] = !violated;
+            if (_dailyCleanFocus[segDayKey] == null) {
+              _dailyCleanFocus[segDayKey] = !violated;
             } else if (violated) {
-              _dailyCleanFocus[today] = false;
+              _dailyCleanFocus[segDayKey] = false;
             }
           }
 
@@ -1695,9 +1819,14 @@ class AppState extends ChangeNotifier {
         final stored = UserAccount.fromMap(
           JsonMap.from(jsonDecode(acctJson) as Map),
         );
+        final diskParent = stored.parentEmail.trim();
+        final metaParent = account.parentEmail.trim();
         account = stored.copyWith(
           userId: _activeUserId,
           email: account.email.isNotEmpty ? account.email : stored.email,
+          parentEmail: AuthService.isValidEmail(metaParent)
+              ? metaParent
+              : (AuthService.isValidEmail(diskParent) ? diskParent : ''),
           isSignedIn: true,
         );
       }
@@ -1745,6 +1874,8 @@ class AppState extends ChangeNotifier {
           ..addAll(d.map((e) =>
               FocusSessionEntry.fromLocalMap(JsonMap.from(e as Map))));
       }
+      _syncDailyStatsFromLocalLedger();
+
       final tasksJson = prefs.getString(_k('studyTasks'));
       if (tasksJson != null) {
         final d = jsonDecode(tasksJson) as List<dynamic>;
