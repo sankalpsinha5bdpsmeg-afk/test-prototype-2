@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/features/dashboard/widgets/ad_space_widget.dart';
+import 'package:riodart/features/dashboard/widgets/floating_timer_overlay.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/sword_engine.dart';
+import 'package:riodart/widgets/ad_widgets.dart';
 import 'package:riodart/widgets/premium_charts.dart';
 import 'package:riodart/widgets/riodart_logo.dart';
 import 'package:riodart/widgets/sword_emblem.dart';
@@ -13,18 +15,19 @@ class DashboardScreen extends StatelessWidget {
 
   void _showSwordArsenal(BuildContext context, AppState state) {
     final eval = state.swordEvaluation;
+    final et = eval.eternal;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.72,
-        maxChildSize: 0.92,
+        initialChildSize: 0.78,
+        maxChildSize: 0.94,
         builder: (_, ctrl) => ListView.builder(
           controller: ctrl,
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-          itemCount: SwordEngine.ranks.length + 1,
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+          itemCount: SwordEngine.ranks.length + 2,
           itemBuilder: (_, i) {
             if (i == 0) {
               return Padding(
@@ -38,27 +41,76 @@ class DashboardScreen extends StatelessWidget {
                           TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
                     ),
                     Text(
-                      'Current: ${eval.currentRank.name} · ${state.formattedTotalStudyTime} focused · ${eval.totalXp} XP',
+                      '${eval.currentRank.name} · ${state.formattedTotalStudyTime} focused · ${eval.totalXp} XP',
                       style: const TextStyle(fontSize: 13),
                     ),
                   ],
                 ),
               );
             }
-            final rank = SwordEngine.ranks[i - 1];
-            final unlocked = eval.totalFocusHours >= rank.requiredHours;
+            if (i == 1) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.darkMint.withAlpha(24),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Eternal Sword Requirements',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                    ),
+                    const SizedBox(height: 8),
+                    _ReqBar(
+                      label: 'Lifetime focused hours',
+                      valueText:
+                          '${et.lifetimeHours.toStringAsFixed(1)} / 300h',
+                      progress: (et.lifetimeHours / 300.0)
+                          .clamp(0.0, 1.0)
+                          .toDouble(),
+                      met: et.hoursMet,
+                    ),
+                    _ReqBar(
+                      label: 'Consistent study weeks',
+                      valueText: '${et.consistentWeeks} / 12 wks',
+                      progress:
+                          (et.consistentWeeks / 12.0).clamp(0.0, 1.0).toDouble(),
+                      met: et.weeksMet,
+                    ),
+                    _ReqBar(
+                      label: 'Weeks under 9h distracting apps',
+                      valueText: '${et.lowDistractionWeeks} / 8 wks',
+                      progress: (et.lowDistractionWeeks / 8.0)
+                          .clamp(0.0, 1.0)
+                          .toDouble(),
+                      met: et.cleanWeeksMet,
+                    ),
+                  ],
+                ),
+              );
+            }
+            final rank = SwordEngine.ranks[i - 2];
+            final unlocked = rank.level == 10
+                ? et.allMet
+                : eval.totalFocusHours >= rank.requiredHours;
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
                 leading: Opacity(
                   opacity: unlocked ? 1.0 : 0.35,
-                  child: SwordEmblem(rank: rank, size: 46, animate: unlocked),
+                  child: SwordEmblem(rank: rank, size: 48, animate: unlocked),
                 ),
                 title: Text(
                   'Lv ${rank.level} · ${rank.name} (${rank.title})',
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
-                subtitle: Text('${rank.requiredHours.toInt()}h · ${rank.perkSummary}'),
+                subtitle: Text(rank.level == 10
+                    ? rank.perkSummary
+                    : '${rank.requiredHours.toInt()}h · ${rank.perkSummary}'),
                 trailing: Icon(
                   unlocked ? Icons.verified_rounded : Icons.lock_outline_rounded,
                   color: unlocked ? rank.accent : null,
@@ -77,11 +129,12 @@ class DashboardScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(editId == null ? 'Add Focus Task' : 'Edit Task'),
+        title: Text(editId == null ? 'Add Focus Target' : 'Edit Target'),
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'e.g. Finish Calculus Ch 4'),
+          decoration:
+              const InputDecoration(hintText: 'e.g. Finish Calculus Ch 4'),
         ),
         actions: [
           TextButton(
@@ -109,6 +162,7 @@ class DashboardScreen extends StatelessWidget {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final eval = state.swordEvaluation;
@@ -126,7 +180,7 @@ class DashboardScreen extends StatelessWidget {
           await state.refreshLeaderboard();
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 148),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
           children: [
             // Header
             Row(
@@ -156,15 +210,14 @@ class DashboardScreen extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                   decoration: BoxDecoration(
-                    color: AppColors.amber.withAlpha(isDark ? 36 : 28),
+                    color: AppColors.amber.withAlpha(isDark ? 34 : 26),
                     borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: AppColors.amber.withAlpha(120)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(Icons.local_fire_department_rounded,
-                          size: 16, color: AppColors.amber),
+                          size: 15, color: AppColors.amber),
                       const SizedBox(width: 4),
                       Text(
                         '${state.currentStreak}d',
@@ -180,18 +233,17 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // Hero Focus & Sword Rank Card
+            // Borderless Hero Focus & Sword Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: accent.withAlpha(95)),
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: isDark
-                      ? [const Color(0xFF152A34), AppColors.darkSurface]
-                      : [const Color(0xFFE7F2EE), AppColors.lightSurface],
+                      ? [const Color(0xFF142731), surface]
+                      : [const Color(0xFFE5F0EB), surface],
                 ),
               ),
               child: Column(
@@ -201,7 +253,7 @@ class DashboardScreen extends StatelessWidget {
                     onTap: () => _showSwordArsenal(context, state),
                     child: Row(
                       children: [
-                        SwordEmblem(rank: eval.currentRank, size: 70),
+                        SwordEmblem(rank: eval.currentRank, size: 66),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -210,7 +262,7 @@ class DashboardScreen extends StatelessWidget {
                               Text(
                                 'Lv ${eval.currentRank.level} · ${eval.currentRank.name}',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
                                   color: eval.currentRank.accent,
                                 ),
@@ -227,10 +279,10 @@ class DashboardScreen extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(99),
                                 child: LinearProgressIndicator(
                                   value: eval.progressToNext,
-                                  minHeight: 6,
+                                  minHeight: 5,
                                   backgroundColor:
                                       (isDark ? Colors.white : Colors.black)
-                                          .withAlpha(24),
+                                          .withAlpha(22),
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     eval.currentRank.accent,
                                   ),
@@ -239,8 +291,8 @@ class DashboardScreen extends StatelessWidget {
                               const SizedBox(height: 4),
                               Text(
                                 eval.nextRank != null
-                                    ? '${eval.totalXp} XP · Next: ${eval.nextRank!.name} (${eval.nextRank!.requiredHours.toInt()}h)'
-                                    : '${eval.totalXp} XP · Max rank reached',
+                                    ? '${eval.totalXp} XP · Next: ${eval.nextRank!.name}'
+                                    : '${eval.totalXp} XP · Eternal reached',
                                 style: TextStyle(fontSize: 11, color: muted),
                               ),
                             ],
@@ -250,7 +302,7 @@ class DashboardScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Row(
                     children: [
                       Expanded(
@@ -262,54 +314,92 @@ class DashboardScreen extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: accent,
+                                color: state.currentSegment.isBreak
+                                    ? AppColors.coral
+                                    : accent,
                               ),
                             ),
                             Text(
                               state.formattedTimer,
                               style: const TextStyle(
-                                fontSize: 34,
+                                fontSize: 38,
                                 fontWeight: FontWeight.w900,
-                                letterSpacing: -1,
+                                letterSpacing: -1.4,
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
                           ],
                         ),
                       ),
-                      FilledButton.icon(
-                        onPressed: () {
-                          HapticFeedback.mediumImpact();
-                          state.toggleTimerRunning();
-                        },
-                        icon: Icon(
-                          state.isTimerRunning
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                        ),
-                        label: Text(state.isTimerRunning ? 'Pause' : 'Focus'),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () {
+                              HapticFeedback.mediumImpact();
+                              state.toggleTimerRunning();
+                            },
+                            icon: Icon(
+                              state.isTimerRunning
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                            ),
+                            label: Text(
+                                state.isTimerRunning ? 'Pause' : 'Start Focus'),
+                          ),
+                          if (state.isTimerRunning) ...[
+                            const SizedBox(height: 6),
+                            TextButton.icon(
+                              onPressed: () =>
+                                  showRiodartEmergencyStopDialog(context, state),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: AppColors.coral,
+                              ),
+                              icon: const Icon(Icons.emergency_rounded,
+                                  size: 16),
+                              label: const Text(
+                                'Emergency Stop',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  TotalSessionSegmentBar(state: state, height: 7),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Total ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} · Focus counted ${state.formatDurationCompact(state.totalSessionFocusOnlySeconds)} (breaks excluded)',
+                    style: TextStyle(fontSize: 11, color: muted),
                   ),
                   const SizedBox(height: 12),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        ...state.pomodoroPresets.map((p) => Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ActionChip(
-                                label: Text('${p.blockCount}× · ${p.totalMinutes}m'),
-                                onPressed: () =>
-                                    state.selectPomodoroBlockCount(p.blockCount),
-                              ),
-                            )),
-                        ActionChip(
-                          avatar: const Icon(Icons.bolt_rounded, size: 16),
-                          label: const Text('10m Sprint'),
-                          onPressed: () => state.startQuickSprint(10),
-                        ),
-                        const SizedBox(width: 8),
+                        ...state.pomodoroPresets.map((p) {
+                          final activeCount = state.activeSegments
+                              .where((seg) => !seg.isBreak)
+                              .length;
+                          final sel = activeCount == p.blockCount;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text('${p.blockCount}× (${p.formulaLabel})'),
+                              selected: sel,
+                              onSelected: state.isTimerRunning
+                                  ? null
+                                  : (_) => state
+                                      .selectPomodoroBlockCount(p.blockCount),
+                            ),
+                          );
+                        }),
                         ActionChip(
                           avatar: const Icon(Icons.fullscreen_rounded, size: 16),
                           label: const Text('Zen Mode'),
@@ -324,7 +414,7 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 14),
 
-            // Weekly Goal Rings
+            // Weekly Rhythm
             if (s.showWeeklyOverview) ...[
               Card(
                 child: Padding(
@@ -367,7 +457,7 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
 
-            // Stats Bento Row
+            // Stats Row (includes Today's full Screen Time!)
             if (s.showStatsBanner) ...[
               Row(
                 children: [
@@ -382,7 +472,7 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _StatMiniCard(
-                      label: 'Blocks Done',
+                      label: 'Sessions',
                       value: '${state.displayedCompletedBlocks}',
                       icon: Icons.layers_outlined,
                       accent: AppColors.amber,
@@ -391,9 +481,10 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _StatMiniCard(
-                      label: 'Shielded',
-                      value: '${state.selectedBlockedPackages.length}',
-                      icon: Icons.shield_outlined,
+                      label: 'Screen Today',
+                      value: state
+                          .formatDurationCompact(state.todayTotalScreenSeconds),
+                      icon: Icons.smartphone_rounded,
                       accent: AppColors.coral,
                     ),
                   ),
@@ -402,18 +493,18 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
 
-            // Usage Permission Nudge
             if (!state.hasUsagePermission) ...[
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.insights_rounded, color: AppColors.amber),
+                  leading: const Icon(Icons.insights_rounded,
+                      color: AppColors.amber),
                   title: const Text(
                     'Enable Usage Access',
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
-                  subtitle: const Text(
-                    'Unlocks real screen-time tracking vs. focus curves.',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: Text(
+                    'Needed to record your complete daily screen time.',
+                    style: TextStyle(fontSize: 12, color: muted),
                   ),
                   trailing: TextButton(
                     onPressed: state.requestUsageAccess,
@@ -424,7 +515,10 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
 
-            // Focus vs Screen Time Chart + Top Scholars preview
+            // Native Ad on Homepage
+            const RiodartNativeAd(templateType: TemplateType.medium),
+            const SizedBox(height: 12),
+
             if (s.showExtraInfo) ...[
               Card(
                 child: Padding(
@@ -473,46 +567,57 @@ class DashboardScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        ...state.leaderboard.take(3).map(
-                              (r) => Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 26,
-                                      child: Text(
-                                        '#${r.rank}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          color: r.rank == 1
-                                              ? AppColors.gold
-                                              : accent,
-                                        ),
-                                      ),
+                        ...state.leaderboard.take(3).map((r) {
+                          final rankEval = SwordEngine.evaluate(
+                            totalFocusHours: r.totalFocusSeconds / 3600.0,
+                            consistentStudyWeeks: 0,
+                            weeksUnder9hDistracting: 0,
+                            totalXp: 0,
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 28,
+                                  child: Text(
+                                    '#${r.rank}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: r.rank == 1
+                                          ? AppColors.gold
+                                          : accent,
                                     ),
-                                    Expanded(
-                                      child: Text(
-                                        r.displayName,
-                                        style: TextStyle(
-                                          fontWeight: r.isCurrentUser
-                                              ? FontWeight.w900
-                                              : FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      state.formatDurationCompact(
-                                          r.totalFocusSeconds),
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: muted,
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                              ),
+                                Expanded(
+                                  child: Text(
+                                    r.displayName,
+                                    style: TextStyle(
+                                      fontWeight: r.isCurrentUser
+                                          ? FontWeight.w900
+                                          : FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  state.formatDurationCompact(
+                                      r.totalFocusSeconds),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SwordEmblem(
+                                  rank: rankEval.currentRank,
+                                  size: 28,
+                                  animate: false,
+                                ),
+                              ],
                             ),
+                          );
+                        }),
                       ],
                     ),
                   ),
@@ -521,7 +626,7 @@ class DashboardScreen extends StatelessWidget {
               ],
             ],
 
-            // Tasks Card
+            // Targets Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
@@ -531,7 +636,7 @@ class DashboardScreen extends StatelessWidget {
                     Row(
                       children: [
                         const Text(
-                          'Today’s Targets',
+                          "Today's Targets",
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -548,7 +653,7 @@ class DashboardScreen extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text(
-                          'No tasks yet. Tap + to lock in your next target.',
+                          'No targets yet. Tap + to set your focus goal.',
                           style: TextStyle(fontSize: 12.5, color: muted),
                         ),
                       )
@@ -595,10 +700,6 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-
-            // Permanent Sponsored Banner Ad Slot (no Settings toggle to hide)
-            const AdSpaceWidget(),
           ],
         ),
       ),
@@ -630,7 +731,9 @@ class _StatMiniCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               value,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 2),
             Text(
@@ -645,3 +748,56 @@ class _StatMiniCard extends StatelessWidget {
   }
 }
 
+class _ReqBar extends StatelessWidget {
+  final String label;
+  final String valueText;
+  final double progress;
+  final bool met;
+
+  const _ReqBar({
+    required this.label,
+    required this.valueText,
+    required this.progress,
+    required this.met,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Icon(
+                met ? Icons.check_circle_rounded : Icons.circle_outlined,
+                size: 14,
+                color: met ? AppColors.darkMint : AppColors.amber,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(label, style: const TextStyle(fontSize: 12)),
+              ),
+              Text(
+                valueText,
+                style:
+                    const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 4,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                met ? AppColors.darkMint : AppColors.amber,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
