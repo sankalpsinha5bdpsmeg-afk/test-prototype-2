@@ -239,9 +239,10 @@ class _SwordCelebrationOverlayState extends State<_SwordCelebrationOverlay>
                         const SizedBox(height: 18),
                         SwordEmblem(
                           rank: rank,
-                          size: 136,
+                          size: 172,
                           animate: false,
                           continuousSpin: true,
+                          scale: 1.46,
                         ),
                         const SizedBox(height: 18),
                         Text(
