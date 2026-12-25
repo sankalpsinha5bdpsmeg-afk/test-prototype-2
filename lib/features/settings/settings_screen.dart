@@ -7,18 +7,10 @@ import 'package:riodart/models/study_models.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
 import 'package:riodart/widgets/ad_widgets.dart';
-import 'package:riodart/widgets/riodart_logo.dart';
 import 'package:riodart/widgets/sword_emblem.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
-
-  // Signature iOS 26 dark-squircle icon tint tones matching the reference screenshot
-  static const Color _iconSilver = Color(0xFFD2D6DC);
-  static const Color _iconBlue = Color(0xFF4CA8FF);
-  static const Color _iconGreen = Color(0xFF3FD175);
-  static const Color _iconRed = Color(0xFFFF4D5A);
-  static const Color _iconAmber = Color(0xFFF6B94C);
 
   void _editDisplayName(BuildContext context, AppState state) {
     final ctrl = TextEditingController(text: state.account.displayName);
@@ -96,48 +88,47 @@ class SettingsScreen extends StatelessWidget {
 
   void _showPomodoroLevelSheet(BuildContext context, AppState state) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg = isDark ? AppColors.darkBg : const Color(0xFFF2F2F7);
-    final cardBg = isDark ? AppColors.darkSurface : Colors.white;
-    final divider = isDark ? AppColors.darkDivider : const Color(0xFFE6E6EA);
+    final groupBg = isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurface;
+    final divider = isDark ? AppColors.darkDivider : AppColors.lightDivider;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
-        isDark ? AppColors.darkTextSecondary : const Color(0xFF7B7B80);
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: sheetBg,
+      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightBg,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
+                padding: EdgeInsets.symmetric(horizontal: 6),
                 child: Text(
                   'Pomodoro Level',
                   style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
                     letterSpacing: -0.4,
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 5, 8, 16),
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 14),
                 child: Text(
                   state.hasSessionInProgress
-                      ? 'Current session stays locked at ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} total. Your chosen level applies to the next session.'
-                      : 'Choose your default focus and break cadence anytime.',
-                  style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+                      ? 'Active session keeps its total time (${state.formatDurationCompact(state.totalSessionPlannedSeconds)}). Your new level starts next session.'
+                      : 'Sets focus and break lengths for your sessions.',
+                  style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
                 ),
               ),
               Container(
                 decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(24),
+                  color: groupBg,
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
@@ -150,17 +141,16 @@ class SettingsScreen extends StatelessWidget {
                       plan,
                       state.selectedBlockCount,
                     );
-                    final iconData = switch (plan) {
-                      StudyPlanType.focusBuilder => Icons.spa_outlined,
-                      StudyPlanType.focusDeveloper =>
-                        Icons.trending_up_rounded,
-                      StudyPlanType.focusAchiever =>
-                        Icons.local_fire_department_outlined,
+                    final badgeColor = switch (plan) {
+                      StudyPlanType.focusBuilder => const Color(0xFF34C759),
+                      StudyPlanType.focusDeveloper => const Color(0xFF0A84FF),
+                      StudyPlanType.focusAchiever => const Color(0xFFFF6B4A),
                     };
-                    final iconColor = switch (plan) {
-                      StudyPlanType.focusBuilder => _iconGreen,
-                      StudyPlanType.focusDeveloper => _iconBlue,
-                      StudyPlanType.focusAchiever => _iconRed,
+                    final badgeIcon = switch (plan) {
+                      StudyPlanType.focusBuilder => Icons.spa_rounded,
+                      StudyPlanType.focusDeveloper => Icons.trending_up_rounded,
+                      StudyPlanType.focusAchiever =>
+                        Icons.local_fire_department_rounded,
                     };
 
                     return Column(
@@ -177,7 +167,7 @@ class SettingsScreen extends StatelessWidget {
                                   content: Text(
                                     appliedNow
                                         ? '${plan.displayName} active (${totalM}m total for ${state.selectedBlockCount}×).'
-                                        : '${plan.displayName} saved for your next session.',
+                                        : '${plan.displayName} saved — active session keeps its current total time.',
                                   ),
                                 ),
                               );
@@ -185,15 +175,14 @@ class SettingsScreen extends StatelessWidget {
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
+                              horizontal: 14,
+                              vertical: 13,
                             ),
                             child: Row(
                               children: [
-                                _DarkSquircleIcon(
-                                  icon: iconData,
-                                  tint: iconColor,
-                                  isDark: isDark,
+                                _IosIconBadge(
+                                  icon: badgeIcon,
+                                  color: badgeColor,
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
@@ -205,7 +194,7 @@ class SettingsScreen extends StatelessWidget {
                                         plan.displayName,
                                         style: const TextStyle(
                                           fontSize: 15.5,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -223,7 +212,7 @@ class SettingsScreen extends StatelessWidget {
                                   Icon(
                                     Icons.check_rounded,
                                     color: accent,
-                                    size: 21,
+                                    size: 22,
                                   ),
                               ],
                             ),
@@ -233,7 +222,7 @@ class SettingsScreen extends StatelessWidget {
                           Divider(
                             height: 0.5,
                             thickness: 0.5,
-                            indent: 60,
+                            indent: 56,
                             color: divider,
                           ),
                       ],
@@ -250,49 +239,48 @@ class SettingsScreen extends StatelessWidget {
 
   void _showSessionLengthSheet(BuildContext context, AppState state) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg = isDark ? AppColors.darkBg : const Color(0xFFF2F2F7);
-    final cardBg = isDark ? AppColors.darkSurface : Colors.white;
-    final divider = isDark ? AppColors.darkDivider : const Color(0xFFE6E6EA);
+    final groupBg = isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurface;
+    final divider = isDark ? AppColors.darkDivider : AppColors.lightDivider;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
-        isDark ? AppColors.darkTextSecondary : const Color(0xFF7B7B80);
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final presets = state.pomodoroPresets;
 
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: sheetBg,
+      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightBg,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
+                padding: EdgeInsets.symmetric(horizontal: 6),
                 child: Text(
-                  'Session Length',
+                  'Default Session Length',
                   style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
                     letterSpacing: -0.4,
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 5, 8, 16),
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 14),
                 child: Text(
                   state.hasSessionInProgress
                       ? 'Current session keeps its locked total time. New length applies next session.'
                       : 'Based on ${state.studyPlan.displayName}. Breaks are excluded from focus stats.',
-                  style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+                  style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
                 ),
               ),
               Container(
                 decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: BorderRadius.circular(24),
+                  color: groupBg,
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
@@ -322,15 +310,14 @@ class SettingsScreen extends StatelessWidget {
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
+                              horizontal: 14,
+                              vertical: 13,
                             ),
                             child: Row(
                               children: [
-                                _DarkSquircleIcon(
-                                  icon: Icons.layers_outlined,
-                                  tint: _iconSilver,
-                                  isDark: isDark,
+                                const _IosIconBadge(
+                                  icon: Icons.layers_rounded,
+                                  color: Color(0xFF1F9D88),
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
@@ -342,7 +329,7 @@ class SettingsScreen extends StatelessWidget {
                                         '${p.blockCount} ${p.blockCount == 1 ? 'Block' : 'Blocks'} · ${p.totalMinutes}m Total',
                                         style: const TextStyle(
                                           fontSize: 15.5,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -360,7 +347,7 @@ class SettingsScreen extends StatelessWidget {
                                   Icon(
                                     Icons.check_rounded,
                                     color: accent,
-                                    size: 21,
+                                    size: 22,
                                   ),
                               ],
                             ),
@@ -370,7 +357,7 @@ class SettingsScreen extends StatelessWidget {
                           Divider(
                             height: 0.5,
                             thickness: 0.5,
-                            indent: 60,
+                            indent: 56,
                             color: divider,
                           ),
                       ],
@@ -388,17 +375,16 @@ class SettingsScreen extends StatelessWidget {
   void _showDailyGoalSheet(BuildContext context, AppState state) {
     int selected = state.dailyGoalHours;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg = isDark ? AppColors.darkBg : const Color(0xFFF2F2F7);
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
 
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: sheetBg,
+      backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightBg,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -406,18 +392,18 @@ class SettingsScreen extends StatelessWidget {
                 const Text(
                   'Daily Focus Goal',
                   style: TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
                     letterSpacing: -0.4,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Center(
                   child: Text(
                     '$selected ${selected == 1 ? 'hour' : 'hours'} / day',
                     style: TextStyle(
                       fontSize: 30,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w900,
                       color: accent,
                       letterSpacing: -0.8,
                     ),
@@ -442,7 +428,7 @@ class SettingsScreen extends StatelessWidget {
                     );
                   }).toList(),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 FilledButton(
                   onPressed: () async {
                     await state.setDailyGoalHours(selected);
@@ -454,96 +440,6 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  void _showAppearanceSheet(BuildContext context, AppState state) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => AnimatedBuilder(
-        animation: state,
-        builder: (ctx, _) {
-          final isDark = state.themePreference == AppThemePreference.dark ||
-              (state.themePreference == AppThemePreference.system &&
-                  MediaQuery.platformBrightnessOf(ctx) == Brightness.dark);
-          final trackBg =
-              isDark ? AppColors.darkSurfaceAlt : const Color(0xFFE5E5EA);
-          final thumbBg =
-              isDark ? AppColors.darkSurfaceElevated : Colors.white;
-          final muted =
-              isDark ? AppColors.darkTextSecondary : const Color(0xFF7B7B80);
-
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Appearance & App Icon',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Follows your device mode by default. The home screen icon swaps when leaving Riodart.',
-                    style: TextStyle(fontSize: 13, color: muted, height: 1.35),
-                  ),
-                  const SizedBox(height: 18),
-                  CupertinoSlidingSegmentedControl<AppThemePreference>(
-                    groupValue: state.themePreference,
-                    backgroundColor: trackBg,
-                    thumbColor: thumbBg,
-                    onValueChanged: (pref) {
-                      if (pref != null) {
-                        HapticFeedback.selectionClick();
-                        state.setThemePreference(pref);
-                      }
-                    },
-                    children: const {
-                      AppThemePreference.system: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'System',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      AppThemePreference.dark: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Dark',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      AppThemePreference.light: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          'Light',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -623,120 +519,594 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Matches the airy iOS 26 neutral backdrop behind pure white rounded cards
-    final pageBg = isDark ? AppColors.darkBg : const Color(0xFFF2F2F7);
-    final cardBg = isDark ? AppColors.darkSurface : Colors.white;
     final muted =
-        isDark ? AppColors.darkTextSecondary : const Color(0xFF6B6B70);
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final segTrack =
+        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
     final s = state.settings;
     final eval = state.swordEvaluation;
     final displayName = state.account.displayName.isNotEmpty
         ? state.account.displayName
         : 'Scholar';
-    final themeLabel = switch (state.themePreference) {
-      AppThemePreference.system => 'System',
-      AppThemePreference.dark => 'Dark',
-      AppThemePreference.light => 'Light',
-    };
 
-    return ColoredBox(
-      color: pageBg,
-      child: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 152),
-          children: [
-            // Top floating circular back button (mirrors reference screenshot)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  shape: BoxShape.circle,
-                  boxShadow: isDark
-                      ? null
-                      : [
-                          BoxShadow(
-                            color: Colors.black.withAlpha(14),
-                            blurRadius: 12,
-                            offset: const Offset(0, 3),
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 152),
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 16),
+            child: Text(
+              'Settings',
+              style: TextStyle(
+                fontSize: 33,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.9,
+              ),
+            ),
+          ),
+          Material(
+            color: surface,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _editDisplayName(context, state),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: segTrack,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: SwordEmblem(rank: eval.currentRank, size: 42),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            state.account.email.isNotEmpty
+                                ? state.account.email
+                                : 'Lv ${eval.currentRank.level} · ${eval.currentRank.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: muted),
                           ),
                         ],
-                ),
-                child: IconButton(
-                  tooltip: 'Back to Home',
-                  padding: EdgeInsets.zero,
-                  icon: Icon(
-                    Icons.chevron_left_rounded,
-                    size: 28,
-                    color: isDark
-                        ? AppColors.darkTextPrimary
-                        : const Color(0xFF1C1C1E),
-                  ),
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    state.setDestination(AppDestination.dashboard);
-                  },
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: muted.withAlpha(170),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-
-            // Centered Hero Intro Card (mirrors the "General" top card in the screenshot)
-            Container(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: isDark
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: Colors.black.withAlpha(8),
-                          blurRadius: 18,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+          ),
+          const SizedBox(height: 22),
+          const _IosSectionHeader('Focus & Pomodoro'),
+          _IosGroupedCard(
+            rows: [
+              _IosNavRow(
+                icon: Icons.timer_rounded,
+                badgeColor: const Color(0xFFFF6B4A),
+                title: 'Pomodoro Level',
+                trailingText: state.studyPlan.displayName,
+                onTap: () => _showPomodoroLevelSheet(context, state),
               ),
+              _IosNavRow(
+                icon: Icons.layers_rounded,
+                badgeColor: const Color(0xFF1F9D88),
+                title: 'Session Length',
+                trailingText:
+                    '${state.selectedBlockCount}× · ${state.nextSessionPlannedMinutes}m',
+                onTap: () => _showSessionLengthSheet(context, state),
+              ),
+              _IosNavRow(
+                icon: Icons.flag_rounded,
+                badgeColor: const Color(0xFFF5A524),
+                title: 'Daily Focus Goal',
+                trailingText: '${state.dailyGoalHours}h / day',
+                onTap: () => _showDailyGoalSheet(context, state),
+              ),
+            ],
+          ),
+          _IosSectionFooter(
+            state.hasSessionInProgress
+                ? 'Active session locked at ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} total. Changes apply when your next session starts.'
+                : 'Next session: ${state.nextSessionPlannedMinutes}m total (${state.currentStudyBlockMinutes}m focus / ${state.currentBreakBlockMinutes}m break). Breaks are excluded from focus stats.',
+          ),
+          const _IosSectionHeader('Appearance'),
+          Material(
+            color: surface,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: isDark
-                            ? const [Color(0xFF232F38), Color(0xFF141C22)]
-                            : const [Color(0xFF2C3138), Color(0xFF14171C)],
+                  const Row(
+                    children: [
+                      _IosIconBadge(
+                        icon: Icons.contrast_rounded,
+                        color: Color(0xFF5856D6),
                       ),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Center(
-                      child: RiodartLogo(size: 38, forceDark: true),
-                    ),
+                      SizedBox(width: 14),
+                      Text(
+                        'Theme & App Icon',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Settings',
+                  CupertinoSlidingSegmentedControl<AppThemePreference>(
+                    groupValue: state.themePreference,
+                    backgroundColor: segTrack,
+                    thumbColor:
+                        isDark ? AppColors.darkSurfaceElevated : Colors.white,
+                    onValueChanged: (pref) {
+                      if (pref != null) {
+                        HapticFeedback.selectionClick();
+                        state.setThemePreference(pref);
+                      }
+                    },
+                    children: const {
+                      AppThemePreference.system: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'System',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      AppThemePreference.dark: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'Dark',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      AppThemePreference.light: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'Light',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const _IosSectionFooter(
+            'Follows your device mode by default. Home screen icon swaps automatically when leaving Riodart.',
+          ),
+          const _IosSectionHeader('Account & Privacy'),
+          _IosGroupedCard(
+            rows: [
+              _IosSwitchRow(
+                icon: Icons.leaderboard_rounded,
+                badgeColor: const Color(0xFF30B057),
+                title: 'Show on Leaderboard',
+                value: state.account.showOnLeaderboard,
+                onChanged: (v) async {
+                  final err = await state.updateProfilePreferences(
+                    showOnLeaderboard: v,
+                  );
+                  if (err != null && context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(err)));
+                  }
+                },
+              ),
+              _IosNavRow(
+                icon: Icons.shield_rounded,
+                badgeColor: const Color(0xFFE45740),
+                title: "Parent's Email",
+                subtitle: state.account.parentEmail.isNotEmpty
+                    ? state.account.parentEmail
+                    : 'Not set',
+                onTap: () => _editParentEmail(context, state),
+              ),
+            ],
+          ),
+          const _IosSectionFooter(
+            'Parent email is linked to your Emergency Stop QR code alert.',
+          ),
+          const _IosSectionHeader('Dashboard'),
+          _IosGroupedCard(
+            rows: [
+              _IosSwitchRow(
+                icon: Icons.bar_chart_rounded,
+                badgeColor: const Color(0xFF0A84FF),
+                title: 'Stats Summary Cards',
+                value: s.showStatsBanner,
+                onChanged: (v) =>
+                    state.updateSettings(s.copyWith(showStatsBanner: v)),
+              ),
+              _IosSwitchRow(
+                icon: Icons.donut_large_rounded,
+                badgeColor: const Color(0xFFAF52DE),
+                title: 'Weekly Rhythm Rings',
+                value: s.showWeeklyOverview,
+                onChanged: (v) =>
+                    state.updateSettings(s.copyWith(showWeeklyOverview: v)),
+              ),
+              _IosSwitchRow(
+                icon: Icons.show_chart_rounded,
+                badgeColor: const Color(0xFF32ADE6),
+                title: 'Analytics & Rankings',
+                value: s.showExtraInfo,
+                onChanged: (v) =>
+                    state.updateSettings(s.copyWith(showExtraInfo: v)),
+              ),
+              _IosSwitchRow(
+                icon: Icons.picture_in_picture_alt_rounded,
+                badgeColor: const Color(0xFFFF9F0A),
+                title: 'Floating Timer Popup',
+                value: s.enableSystemOverlay,
+                onChanged: (v) =>
+                    state.updateSettings(s.copyWith(enableSystemOverlay: v)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const _IosSectionHeader('Permissions & Sync'),
+          _IosGroupedCard(
+            rows: [
+              _IosNavRow(
+                icon: Icons.insights_rounded,
+                badgeColor: const Color(0xFFFFB020),
+                title: 'Usage Access',
+                trailingText: state.hasUsagePermission ? 'On' : 'Off',
+                onTap: state.requestUsageAccess,
+              ),
+              _IosNavRow(
+                icon: Icons.layers_outlined,
+                badgeColor: const Color(0xFF5E5CE6),
+                title: 'Display Over Apps',
+                trailingText: state.hasOverlayPermission ? 'On' : 'Off',
+                onTap: state.requestOverlayAccess,
+              ),
+              _IosNavRow(
+                icon: Icons.accessibility_new_rounded,
+                badgeColor: const Color(0xFF34C759),
+                title: 'Accessibility Blocker',
+                trailingText:
+                    state.hasAccessibilityPermission ? 'Active' : 'Off',
+                onTap: state.requestAccessibilityAccess,
+              ),
+              _IosNavRow(
+                icon: Icons.cloud_upload_rounded,
+                badgeColor: const Color(0xFF007AFF),
+                title: 'Sync Focus Sessions',
+                trailingText: state.unsyncedFocusSeconds > 0
+                    ? '${state.formatDurationCompact(state.unsyncedFocusSeconds)} left'
+                    : 'Synced',
+                onTap: () async {
+                  await state.syncPendingSessions();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Sync attempt finished.')),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          Material(
+            color: surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _confirmSignOut(context, state),
+              child: const SizedBox(
+                height: 50,
+                child: Center(
+                  child: Text(
+                    'Log Out',
                     style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
+                      color: AppColors.coral,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Manage your overall setup and preferences for Riodart, such as Pomodoro levels, focus goals, privacy, and app permissions.',
-                    textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Material(
+            color: surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _confirmResetProgress(context, state),
+              child: SizedBox(
+                height: 48,
+                child: Center(
+                  child: Text(
+                    'Reset Local Study Progress',
                     style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.38,
-                      color: isDark
-                          ? AppColors.darkTextSecondary
-                          : const Color(0xFF3A3A3C),
+                      color: muted,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const RiodartBannerAd(),
+        ],
+      ),
+    );
+  }
+}
+
+class _IosSectionHeader extends StatelessWidget {
+  final String text;
+
+  const _IosSectionHeader(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 7),
+      child: Text(
+        text.toUpperCase(),
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _IosSectionFooter extends StatelessWidget {
+  final String text;
+
+  const _IosSectionFooter(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 7, 16, 22),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11.5, color: color, height: 1.35),
+      ),
+    );
+  }
+}
+
+class _IosIconBadge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+
+  const _IosIconBadge({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 29,
+      height: 29,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(icon, size: 17.5, color: Colors.white),
+    );
+  }
+}
+
+class _IosGroupedCard extends StatelessWidget {
+  final List<Widget> rows;
+
+  const _IosGroupedCard({required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final divider = isDark ? AppColors.darkDivider : AppColors.lightDivider;
+
+    return Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: List.generate(rows.length, (i) {
+          return Column(
+            children: [
+              rows[i],
+              if (i < rows.length - 1)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: 57,
+                  endIndent: 0,
+                  color: divider,
+                ),
+            ],
+          );
+        }),
+      ),
+    );
+  }
+}
+
+class _IosNavRow extends StatelessWidget {
+  final IconData icon;
+  final Color badgeColor;
+  final String title;
+  final String? subtitle;
+  final String? trailingText;
+  final VoidCallback onTap;
+
+  const _IosNavRow({
+    required this.icon,
+    required this.badgeColor,
+    required this.title,
+    this.subtitle,
+    this.trailingText,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 50),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              _IosIconBadge(icon: icon, color: badgeColor),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: muted),
+                      ),
+                  ],
+                ),
+              ),
+              if (trailingText != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  trailingText!,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: muted.withAlpha(160),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IosSwitchRow extends StatelessWidget {
+  final IconData icon;
+  final Color badgeColor;
+  final String title;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _IosSwitchRow({
+    required this.icon,
+    required this.badgeColor,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeGreen =
+        isDark ? const Color(0xFF30D158) : const Color(0xFF34C759);
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 7, 12, 7),
+        child: Row(
+          children: [
+            _IosIconBadge(icon: icon, color: badgeColor),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            CupertinoSwitch(
+              value: value,
+              activeTrackColor: activeGreen,
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                onChanged(v);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
