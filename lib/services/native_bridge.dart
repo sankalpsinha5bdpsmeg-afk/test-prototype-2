@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:riodart/models/study_models.dart';
 
+typedef InstalledAppList = List<InstalledAppEntry>;
+typedef DailyUsageList = List<DailyUsageNative>;
+
 class NativeBridge {
   NativeBridge._();
 
@@ -43,6 +46,30 @@ class NativeBridge {
     }
   }
 
+  static Future<void> playFocusAudio({
+    required String track,
+    required double volume,
+  }) async {
+    try {
+      await _ch.invokeMethod<void>('playFocusAudio', {
+        'track': track,
+        'volume': volume,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> stopFocusAudio() async {
+    try {
+      await _ch.invokeMethod<void>('stopFocusAudio');
+    } catch (_) {}
+  }
+
+  static Future<void> setFocusAudioVolume(double volume) async {
+    try {
+      await _ch.invokeMethod<void>('setFocusAudioVolume', {'volume': volume});
+    } catch (_) {}
+  }
+
   static Future<void> setLauncherIconTheme(String mode) async {
     try {
       await _ch.invokeMethod<void>('setLauncherIconTheme', {'mode': mode});
@@ -58,7 +85,7 @@ class NativeBridge {
     }
   }
 
-  static Future<List<InstalledAppEntry>> getInstalledApps() async {
+  static Future<InstalledAppList> getInstalledApps() async {
     try {
       final raw = await _ch.invokeListMethod<dynamic>('getInstalledApps');
       if (raw == null) return [];
@@ -75,7 +102,7 @@ class NativeBridge {
     }
   }
 
-  static Future<List<DailyUsageNative>> getDailyScreenTime(
+  static Future<DailyUsageList> getDailyScreenTime(
       List<String> distractingPackages) async {
     try {
       final raw = await _ch.invokeListMethod<dynamic>(
@@ -117,12 +144,18 @@ class NativeBridge {
     required int endEpochMs,
     required String label,
     required bool isBreak,
+    required int segTotalSec,
+    required int sessionTotalSec,
+    required int sessionElapsedBeforeSec,
   }) async {
     try {
       await _ch.invokeMethod<void>('startTimerService', {
         'endEpochMs': endEpochMs,
         'label': label,
         'isBreak': isBreak,
+        'segTotalSec': segTotalSec,
+        'sessionTotalSec': sessionTotalSec,
+        'sessionElapsedBeforeSec': sessionElapsedBeforeSec,
       });
     } catch (_) {}
   }
@@ -136,11 +169,17 @@ class NativeBridge {
   static Future<void> showOverlay({
     required int endEpochMs,
     required bool isBreak,
+    required int segTotalSec,
+    required int sessionTotalSec,
+    required int sessionElapsedBeforeSec,
   }) async {
     try {
       await _ch.invokeMethod<void>('showOverlay', {
         'endEpochMs': endEpochMs,
         'isBreak': isBreak,
+        'segTotalSec': segTotalSec,
+        'sessionTotalSec': sessionTotalSec,
+        'sessionElapsedBeforeSec': sessionElapsedBeforeSec,
       });
     } catch (_) {}
   }
