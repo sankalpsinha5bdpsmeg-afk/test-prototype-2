@@ -762,6 +762,8 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
         return 'Use your parent’s email, not yours.';
       case 'wrong_code':
         return 'Wrong or expired code.';
+      case 'server_error':
+        return 'Email service error on the server. Please try again later or use Force Exit.';
       default:
         return status.isNotEmpty
             ? status
@@ -798,7 +800,9 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
       final st = AuthService.extractEdgeStatus(e.details);
       setState(() {
         _statusIsError = true;
-        _statusMsg = _mapStatusMessage(st);
+        _statusMsg = _mapStatusMessage(
+          st.isNotEmpty ? st : (e.status >= 500 ? 'server_error' : ''),
+        );
       });
     } catch (_) {
       if (!mounted) return;
@@ -848,7 +852,11 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
       final st = AuthService.extractEdgeStatus(e.details);
       setState(() {
         _statusIsError = true;
-        _statusMsg = _mapStatusMessage(st.isNotEmpty ? st : 'wrong_code');
+        _statusMsg = _mapStatusMessage(
+          st.isNotEmpty
+              ? st
+              : (e.status >= 500 ? 'server_error' : 'wrong_code'),
+        );
       });
     } catch (_) {
       if (!mounted) return;
