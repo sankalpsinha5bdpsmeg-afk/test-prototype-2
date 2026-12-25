@@ -12,7 +12,8 @@ class SupabaseConfig {
 
   static const String url = String.fromEnvironment('SUPABASE_URL');
   static const String publishableKey = String.fromEnvironment('SUPABASE_KEY');
-  static const String redirectUrl = 'com.riodart.riodart://login-callback';
+  static const String redirectUrl =
+      'com.darkvoyagerlabs.riodart://login-callback';
 
   static bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
 }
@@ -218,7 +219,6 @@ class AuthService {
     return res == null ? null : JsonMap.from(res);
   }
 
-  /// Note: best_study_time intentionally omitted (question removed).
   static Future<void> upsertOnboarding({
     required String userId,
     required String heardFrom,
@@ -249,7 +249,6 @@ class AuthService {
     );
   }
 
-  /// Partial update so users can switch Pomodoro level or daily goal anytime in Settings.
   static Future<void> updateStudyPreferences({
     required String userId,
     int? studyPlan,
@@ -265,7 +264,6 @@ class AuthService {
     await client.from('onboarding').update(payload).eq('user_id', userId);
   }
 
-  /// Read-only user_stats table.
   static Future<RemoteStats?> fetchUserStats(String userId) async {
     if (!_ready || userId.isEmpty) return null;
     final res = await client
@@ -280,7 +278,6 @@ class AuthService {
     );
   }
 
-  /// Insert-only sync via upsert with ignoreDuplicates: true.
   static Future<StringSet> syncFocusSessions(
       List<FocusSessionEntry> candidates) async {
     if (!_ready || candidates.isEmpty) return {};
