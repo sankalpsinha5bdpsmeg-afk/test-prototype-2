@@ -58,7 +58,7 @@ jobs:
 
           NEW_PKG = "com.darkvoyagerlabs.riodart"
 
-          # 1. AndroidManifest.xml
+          # 1. AndroidManifest.xml (includes NATIVE_AD_DEBUGGER_ENABLED=false to hide green validator popups)
           manifest_xml = r'''<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
@@ -179,6 +179,9 @@ jobs:
                       android:value="ca-app-pub-3940256099942544~3347511713"/>
                   <meta-data
                       android:name="io.flutter.embedding.android.EnableImpeller"
+                      android:value="false"/>
+                  <meta-data
+                      android:name="com.google.android.gms.ads.flag.NATIVE_AD_DEBUGGER_ENABLED"
                       android:value="false"/>
 
                   <service
