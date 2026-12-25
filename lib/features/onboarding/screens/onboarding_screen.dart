@@ -664,4 +664,616 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     Color muted,
   ) {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final query = _
+    final query = _appSearchCtrl.text.trim().toLowerCase();
+    final filtered = state.installedApps.where((app) {
+      if (query.isEmpty) return true;
+      return app.label.toLowerCase().contains(query) ||
+          app.packageName.toLowerCase().contains(query);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Select apps to block',
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withAlpha(isDark ? 34 : 24),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      '${_selectedBlockedApps.length} selected',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Starts at 0 selected. You can also manage blocked apps later under Settings → App Blocker.',
+                style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _appSearchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Search installed apps...',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: state.isLoadingApps
+              ? const Center(child: CircularProgressIndicator())
+              : filtered.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No apps loaded yet. You can continue with 0 selected and pick them in Settings → App Blocker anytime.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: state.loadInstalledApps,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: const Text('Reload Apps'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final app = filtered[i];
+                        final checked =
+                            _selectedBlockedApps.contains(app.packageName);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            color: checked
+                                ? AppColors.coral.withAlpha(isDark ? 36 : 20)
+                                : surface,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: CheckboxListTile(
+                            value: checked,
+                            onChanged: (v) {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                if (v == true) {
+                                  _selectedBlockedApps.add(app.packageName);
+                                } else {
+                                  _selectedBlockedApps.remove(app.packageName);
+                                }
+                              });
+                            },
+                            activeColor: AppColors.coral,
+                            title: Text(
+                              app.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                            subtitle: Text(
+                              app.packageName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepBody(
+    AppState state,
+    bool isDark,
+    Color accent,
+    Color muted,
+  ) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+
+    switch (_step) {
+      case 0:
+        return _buildIntroSlide(isDark, accent, muted);
+
+      case 1:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'What should we call you?',
+              'Your display name shows on your profile and rankings (2–24 characters).',
+              muted,
+            ),
+            TextField(
+              controller: _nameCtrl,
+              maxLength: 24,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'First name or nickname',
+                hintText: 'e.g. Aarav',
+                prefixIcon: Icon(Icons.person_outline_rounded),
+              ),
+            ),
+          ],
+        );
+
+      case 2:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'How did you hear about Riodart?',
+              'Helps us know where scholars discover us.',
+              muted,
+            ),
+            ...AppConstants.heardFromOptions.map(
+              (o) => _optionTile(
+                label: o,
+                selected: _heardFrom == o,
+                isDark: isDark,
+                accent: accent,
+                onTap: () => setState(() => _heardFrom = o),
+              ),
+            ),
+          ],
+        );
+
+      case 3:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Current class & board',
+              'Personalizes your study goals and weekly pace.',
+              muted,
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AppConstants.classOptions.map((cls) {
+                return ChoiceChip(
+                  label: Text(cls),
+                  selected: _currentClass == cls,
+                  onSelected: (_) => setState(() {
+                    _currentClass = cls;
+                    if (cls == 'Others') _board = '';
+                  }),
+                );
+              }).toList(),
+            ),
+            if (_needsBoard) ...[
+              const SizedBox(height: 22),
+              Text(
+                'Which board?',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: muted,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: AppConstants.boardOptions.map((b) {
+                  return ChoiceChip(
+                    label: Text(b),
+                    selected: _board == b,
+                    onSelected: (_) => setState(() => _board = b),
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        );
+
+      case 4:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Which exams are you aiming for?',
+              'Select as many as apply.',
+              muted,
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 10,
+              children: AppConstants.examOptions.map((exam) {
+                final sel = _exams.contains(exam);
+                return FilterChip(
+                  label: Text(exam),
+                  selected: sel,
+                  onSelected: (v) => setState(() {
+                    if (v) {
+                      _exams.add(exam);
+                    } else {
+                      _exams.remove(exam);
+                    }
+                  }),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+
+      case 5:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'How often do you study right now?',
+              'Be honest — just your starting baseline.',
+              muted,
+            ),
+            ...AppConstants.studyFrequencyOptions.map(
+              (o) => _optionTile(
+                label: o,
+                selected: _studyFrequency == o,
+                isDark: isDark,
+                accent: accent,
+                onTap: () => setState(() => _studyFrequency = o),
+              ),
+            ),
+          ],
+        );
+
+      case 6:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'How long can you focus in a single go?',
+              'Sets your Pomodoro comfort zone.',
+              muted,
+            ),
+            ...AppConstants.singleGoOptions.map(
+              (o) => _optionTile(
+                label: o,
+                selected: _singleGo == o,
+                isDark: isDark,
+                accent: accent,
+                onTap: () => setState(() => _singleGo = o),
+              ),
+            ),
+          ],
+        );
+
+      case 7:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'What pulls you off track?',
+              'Pick every distraction you want Riodart to help you beat.',
+              muted,
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 10,
+              children: AppConstants.distractionOptions.map((d) {
+                final sel = _distractions.contains(d);
+                return FilterChip(
+                  label: Text(d),
+                  selected: sel,
+                  onSelected: (v) => setState(() {
+                    if (v) {
+                      _distractions.add(d);
+                    } else {
+                      _distractions.remove(d);
+                    }
+                  }),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+
+      case 8:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Average daily phone usage?',
+              'We compare this against your real tracked screen time.',
+              muted,
+            ),
+            ...AppConstants.phoneUsageOptions.map(
+              (o) => _optionTile(
+                label: o,
+                selected: _phoneUsage == o,
+                isDark: isDark,
+                accent: accent,
+                onTap: () => setState(() => _phoneUsage = o),
+              ),
+            ),
+          ],
+        );
+
+      case 9:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Set your daily study goal',
+              'Adjust anytime from Settings (1–24 hrs).',
+              muted,
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: Text(
+                '$_dailyGoalHours ${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
+                style: TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.w900,
+                  color: accent,
+                  letterSpacing: -1,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Slider(
+              value: _dailyGoalHours.toDouble(),
+              min: 1,
+              max: 24,
+              divisions: 23,
+              label: '${_dailyGoalHours}h',
+              onChanged: (v) => setState(() => _dailyGoalHours = v.round()),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [1, 2, 3, 4, 6, 8].map((h) {
+                return ChoiceChip(
+                  label: Text('${h}h'),
+                  selected: _dailyGoalHours == h,
+                  onSelected: (_) => setState(() => _dailyGoalHours = h),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+
+      case 10:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Choose your focus plan',
+              'You can switch levels anytime in Settings. Sessions flow Focus → Break → Focus automatically.',
+              muted,
+            ),
+            ...StudyPlanType.values.map(
+              (plan) => _optionTile(
+                label: plan.displayName,
+                subtitle: plan.subtitle,
+                icon: plan == StudyPlanType.focusAchiever
+                    ? Icons.local_fire_department_rounded
+                    : plan == StudyPlanType.focusDeveloper
+                        ? Icons.trending_up_rounded
+                        : Icons.spa_rounded,
+                selected: _studyPlan == plan,
+                isDark: isDark,
+                accent: accent,
+                onTap: () => setState(() => _studyPlan = plan),
+              ),
+            ),
+          ],
+        );
+
+      case 11:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              "Parent's Email",
+              'It Will Be Used For Emergency Stop',
+              muted,
+            ),
+            TextField(
+              controller: _parentEmailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: "Parent's email (required)",
+                hintText: 'parent@example.com',
+                prefixIcon: Icon(Icons.shield_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.coral.withAlpha(isDark ? 30 : 18),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.mark_email_read_rounded,
+                      color: AppColors.coral, size: 22),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'When you request an Emergency Stop, Riodart emails a 6-digit one-time code to this address (valid for 10 minutes).',
+                      style: TextStyle(fontSize: 12.5, height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+
+      default:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Set up protection & tracking',
+              'Grant these once so screen time, break alerts, floating timer, and app locking work cleanly.',
+              muted,
+            ),
+            _permissionCard(
+              icon: Icons.insights_rounded,
+              title: 'Usage Access',
+              subtitle: 'Records your full daily screen time vs. focus curves.',
+              granted: state.hasUsagePermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestUsageAccess,
+            ),
+            _permissionCard(
+              icon: Icons.picture_in_picture_alt_rounded,
+              title: 'Display Over Other Apps',
+              subtitle: 'Shows the mini countdown bar above other apps.',
+              granted: state.hasOverlayPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestOverlayAccess,
+            ),
+            _permissionCard(
+              icon: Icons.accessibility_new_rounded,
+              title: 'Accessibility Blocker',
+              subtitle: 'Locks blocked apps while a focus block is running.',
+              granted: state.hasAccessibilityPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestAccessibilityAccess,
+            ),
+            _permissionCard(
+              icon: Icons.notifications_active_rounded,
+              title: 'Notifications',
+              subtitle:
+                  'Break start alerts, live timer bar & daily sword progress.',
+              granted: state.hasNotificationPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestNotificationAccess,
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                'Android 13+ tip: If Accessibility appears greyed out ("Restricted setting"), open Settings → Apps → Riodart → ⋮ → Allow restricted settings.',
+                style: TextStyle(fontSize: 11.5, color: muted, height: 1.35),
+              ),
+            ),
+          ],
+        );
+    }
+  }
+}
+
+class _IntroFeatureRow extends StatelessWidget {
+  final Color surface;
+  final Color iconBg;
+  final Color iconColor;
+  final Color muted;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _IntroFeatureRow({
+    required this.surface,
+    required this.iconBg,
+    required this.iconColor,
+    required this.muted,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: iconColor, size: 21),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: muted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
