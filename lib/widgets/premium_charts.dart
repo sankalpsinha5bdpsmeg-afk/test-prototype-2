@@ -21,7 +21,7 @@ class WeeklyGoalRings extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final track = isDark ? AppColors.darkDivider : AppColors.lightDivider;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
@@ -47,9 +47,6 @@ class WeeklyGoalRings extends StatelessWidget {
                     ? accent.withAlpha(isDark ? 34 : 26)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? accent.withAlpha(140) : Colors.transparent,
-                ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -69,7 +66,7 @@ class WeeklyGoalRings extends StatelessWidget {
                     child: CustomPaint(
                       painter: _MiniRingPainter(
                         progress: ratio,
-                        trackColor: border,
+                        trackColor: track,
                         activeColor: ratio >= 1.0 ? AppColors.gold : accent,
                       ),
                       child: Center(
@@ -165,7 +162,7 @@ class _FocusVsScreenChartState extends State<FocusVsScreenChart> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final grid = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final grid = isDark ? AppColors.darkDivider : AppColors.lightDivider;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
