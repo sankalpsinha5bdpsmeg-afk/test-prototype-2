@@ -19,8 +19,9 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
-  static const int _totalSteps = 12;
+class _OnboardingScreenState extends State<OnboardingScreen>
+    with WidgetsBindingObserver {
+  static const int _totalSteps = 14;
   int _step = 0;
   bool _saving = false;
   bool _routedAfterAuth = false;
@@ -28,6 +29,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _dobCtrl = TextEditingController();
   final TextEditingController _parentEmailCtrl = TextEditingController();
+  final TextEditingController _appSearchCtrl = TextEditingController();
 
   String _heardFrom = '';
   String _currentClass = '';
@@ -38,8 +40,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final Set<String> _distractions = {};
   String _phoneUsage = '';
   int _dailyGoalHours = 2;
-  StudyPlanType _studyPlan = StudyPlanType.focusAchiever;
+  StudyPlanType _studyPlan = StudyPlanType.focusDeveloper;
+  final Set<String> _selectedBlockedApps = {};
   String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && mounted) {
+      final state = AppStateScope.of(context);
+      state.refreshPermissionsAndScreenTime();
+      if (_step == 13 && state.installedApps.isEmpty) {
+        state.loadInstalledApps();
+      }
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -67,9 +87,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nameCtrl.dispose();
     _dobCtrl.dispose();
     _parentEmailCtrl.dispose();
+    _appSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -145,6 +167,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return true;
       case 9:
       case 10:
+      case 12:
+      case 13:
         return true;
       case 11:
         if (!AuthService.isValidEmail(_parentEmailCtrl.text)) {
@@ -171,6 +195,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         dailyStudyHours: _dailyGoalHours,
         planIndex: _studyPlan.index,
         parentEmail: _parentEmailCtrl.text.trim(),
+        blockedPackages: _selectedBlockedApps.toList(),
       );
 
   Future<void> _onNext() async {
@@ -182,7 +207,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _errorText = null);
 
     if (_step < _totalSteps - 1) {
-      setState(() => _step++);
+      final next = _step + 1;
+      setState(() => _step = next);
+      final state = AppStateScope.of(context);
+      if (next == 12) {
+        state.refreshPermissionsAndScreenTime();
+      } else if (next == 13 && state.installedApps.isEmpty) {
+        state.loadInstalledApps();
+      }
       return;
     }
 
@@ -204,6 +236,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         dailyStudyHours: draft.dailyStudyHours,
         plan: _studyPlan,
         parentEmail: draft.parentEmail,
+        initialBlockedPackages: draft.blockedPackages,
       );
       await PendingOnboardingDraft.clear();
       if (!mounted) return;
@@ -234,6 +267,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
@@ -250,12 +284,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 children: [
                   if (_step > 0)
                     IconButton(
-                      onPressed: () {
-                        setState(() {
-                          _errorText = null;
-                          _step--;
-                        });
-                      },
+                      onPressed: () => setState(() {
+                        _errorText = null;
+                        _step--;
+                      }),
                       icon: const Icon(Icons.arrow_back_rounded),
                     )
                   else
@@ -269,7 +301,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       borderRadius: BorderRadius.circular(99),
                       child: LinearProgressIndicator(
                         value: progress,
-                        minHeight: 6,
+                        minHeight: 5,
                         backgroundColor: isDark
                             ? AppColors.darkSurfaceAlt
                             : AppColors.lightSurfaceAlt,
@@ -290,27 +322,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0.04, 0),
-                        end: Offset.zero,
-                      ).animate(anim),
-                      child: child,
+              child: _step == 13
+                  ? _buildAppPickerStep(state, isDark, accent, muted)
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        child: KeyedSubtree(
+                          key: ValueKey<int>(_step),
+                          child: _buildStepBody(state, isDark, accent, muted),
+                        ),
+                      ),
                     ),
-                  ),
-                  child: KeyedSubtree(
-                    key: ValueKey<int>(_step),
-                    child: _buildStepBody(isDark, accent, muted),
-                  ),
-                ),
-              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
@@ -340,13 +364,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         : Text(
                             _step == _totalSteps - 1
                                 ? (widget.isAlreadyAuthenticated
-                                    ? 'Launch RioDart'
+                                    ? 'Launch Riodart'
                                     : 'Continue to Sign Up')
-                                : 'Continue',
+                                : (_step == 12
+                                    ? 'Next: Select Apps'
+                                    : 'Continue'),
                           ),
                   ),
                   if (_step == 0 && !widget.isAlreadyAuthenticated) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     TextButton(
                       onPressed: _openLoginDirect,
                       child: Text(
@@ -384,7 +410,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             subtitle,
             style: TextStyle(fontSize: 14.5, color: muted, height: 1.4),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
         ],
       );
 
@@ -398,7 +424,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     IconData? icon,
   }) {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -408,20 +435,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         },
         borderRadius: BorderRadius.circular(16),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
           decoration: BoxDecoration(
             color: selected ? accent.withAlpha(isDark ? 36 : 24) : surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? accent : border,
-              width: selected ? 1.6 : 1.0,
-            ),
           ),
           child: Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 20, color: selected ? accent : null),
+                Icon(icon, size: 20, color: selected ? accent : muted),
                 const SizedBox(width: 12),
               ],
               Expanded(
@@ -440,12 +463,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       const SizedBox(height: 3),
                       Text(
                         subtitle,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: isDark
-                              ? AppColors.darkTextSecondary
-                              : AppColors.lightTextSecondary,
-                        ),
+                        style: TextStyle(fontSize: 12.5, color: muted),
                       ),
                     ],
                   ],
@@ -454,9 +472,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Icon(
                 selected
                     ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                color: selected ? accent : border,
-                size: 22,
+                    : Icons.circle_outlined,
+                color: selected ? accent : muted.withAlpha(110),
+                size: 21,
               ),
             ],
           ),
@@ -465,15 +483,263 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Widget _buildStepBody(bool isDark, Color accent, Color muted) {
+  Widget _permissionCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool granted,
+    required Color accent,
+    required bool isDark,
+    required VoidCallback onGrant,
+  }) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: granted ? accent.withAlpha(isDark ? 28 : 20) : surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: (granted ? accent : AppColors.amber).withAlpha(32),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              granted ? Icons.check_rounded : icon,
+              color: granted ? accent : AppColors.amber,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(subtitle, style: TextStyle(fontSize: 12, color: muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (granted)
+            Text(
+              'Ready',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+              ),
+            )
+          else
+            FilledButton(
+              onPressed: onGrant,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              child: const Text('Grant', style: TextStyle(fontSize: 13)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppPickerStep(
+    AppState state,
+    bool isDark,
+    Color accent,
+    Color muted,
+  ) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final query = _appSearchCtrl.text.trim().toLowerCase();
+    final filtered = state.installedApps.where((app) {
+      if (query.isEmpty) return true;
+      return app.label.toLowerCase().contains(query) ||
+          app.packageName.toLowerCase().contains(query);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Select apps to block',
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withAlpha(isDark ? 34 : 24),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      '${_selectedBlockedApps.length} selected',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Starts at 0 selected. Pick distracting apps to lock during focus sessions (you cannot change them mid-session).',
+                style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _appSearchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Search installed apps...',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: state.isLoadingApps
+              ? const Center(child: CircularProgressIndicator())
+              : filtered.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No apps loaded yet. You can continue with 0 selected and pick them in IDNFLS anytime.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: state.loadInstalledApps,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: const Text('Reload Apps'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final app = filtered[i];
+                        final checked =
+                            _selectedBlockedApps.contains(app.packageName);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            color: checked
+                                ? AppColors.coral.withAlpha(isDark ? 36 : 20)
+                                : surface,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: CheckboxListTile(
+                            value: checked,
+                            onChanged: (v) {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                if (v == true) {
+                                  _selectedBlockedApps.add(app.packageName);
+                                } else {
+                                  _selectedBlockedApps.remove(app.packageName);
+                                }
+                              });
+                            },
+                            activeColor: AppColors.coral,
+                            title: Text(
+                              app.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                            subtitle: Text(
+                              app.packageName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepBody(
+    AppState state,
+    bool isDark,
+    Color accent,
+    Color muted,
+  ) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+
     switch (_step) {
+      // Classic Slide 1: brand intro + name input
       case 0:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.only(top: 10, bottom: 20),
+                child: Column(
+                  children: [
+                    RiodartLogo(size: 72),
+                    SizedBox(height: 12),
+                    Text(
+                      'Riodart',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.7,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             _heading(
               'What should we call you?',
-              'Your display name shows on your study profile and rankings (2–24 characters).',
+              'Your display name shows on your profile and rankings (2–24 characters).',
               muted,
             ),
             TextField(
@@ -486,21 +752,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 prefixIcon: Icon(Icons.person_outline_rounded),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: accent.withAlpha(isDark ? 24 : 18),
+                color: surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: accent.withAlpha(80)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.bolt_rounded, size: 20),
-                  SizedBox(width: 10),
-                  Expanded(
+                  Icon(Icons.bolt_rounded, size: 20, color: accent),
+                  const SizedBox(width: 10),
+                  const Expanded(
                     child: Text(
-                      'Built to help you reclaim hours from scrolling with smart app blocking, deep focus timers, and sword ranks.',
+                      'Smart app locking, continuous Pomodoro sessions, full-day screen time tracking, and interactive learning.',
                       style: TextStyle(fontSize: 12.5, height: 1.35),
                     ),
                   ),
@@ -515,8 +780,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _heading(
-              'How did you hear about RioDart?',
-              'Helps us know where our scholars discover us.',
+              'How did you hear about Riodart?',
+              'Helps us know where scholars discover us.',
               muted,
             ),
             ...AppConstants.heardFromOptions.map(
@@ -566,10 +831,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               spacing: 8,
               runSpacing: 8,
               children: AppConstants.classOptions.map((cls) {
-                final sel = _currentClass == cls;
                 return ChoiceChip(
                   label: Text(cls),
-                  selected: sel,
+                  selected: _currentClass == cls,
                   onSelected: (_) => setState(() {
                     _currentClass = cls;
                     if (cls == 'Others') _board = '';
@@ -639,7 +903,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'How often do you study right now?',
-              'Be honest — no judgment, just a baseline.',
+              'Be honest — just your starting baseline.',
               muted,
             ),
             ...AppConstants.studyFrequencyOptions.map(
@@ -660,7 +924,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'How long can you focus in a single go?',
-              'Sets your starting Pomodoro comfort zone.',
+              'Sets your Pomodoro comfort zone.',
               muted,
             ),
             ...AppConstants.singleGoOptions.map(
@@ -681,7 +945,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'What pulls you off track?',
-              'Pick every distraction you want RioDart to help you beat.',
+              'Pick every distraction you want Riodart to help you beat.',
               muted,
             ),
             Wrap(
@@ -711,7 +975,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'Average daily phone usage?',
-              'We compare this against your real focus blocks once Usage Access is enabled.',
+              'We compare this against your real tracked screen time.',
               muted,
             ),
             ...AppConstants.phoneUsageOptions.map(
@@ -732,7 +996,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'Set your daily study goal',
-              'You can adjust this anytime from Settings (1–24 hrs).',
+              'Adjust anytime from Settings (1–24 hrs).',
               muted,
             ),
             const SizedBox(height: 12),
@@ -756,7 +1020,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               label: '${_dailyGoalHours}h',
               onChanged: (v) => setState(() => _dailyGoalHours = v.round()),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -777,7 +1041,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           children: [
             _heading(
               'Choose your focus plan',
-              'Sessions gradually level up as you finish blocks.',
+              'Sessions flow Focus → Break → Focus automatically without stopping early.',
               muted,
             ),
             ...StudyPlanType.values.map(
@@ -798,12 +1062,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         );
 
-      default:
+      case 11:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _heading(
-              'Almost ready — Parent’s Email',
+              "Parent's Email",
               'It Will Be Used For Emergency Stop',
               muted,
             ),
@@ -816,27 +1080,77 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 prefixIcon: Icon(Icons.shield_outlined),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.coral.withAlpha(isDark ? 30 : 20),
+                color: AppColors.coral.withAlpha(isDark ? 30 : 18),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.coral.withAlpha(90)),
               ),
               child: const Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.lock_clock_rounded,
-                      color: AppColors.coral, size: 20),
+                  Icon(Icons.qr_code_2_rounded,
+                      color: AppColors.coral, size: 22),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'This address is tied to your Emergency Stop accountability screen inside RioDart so quitting a deep focus session takes deliberate intent.',
+                      'When you hit Emergency Stop, Riodart generates a QR code pre-addressed to this email with a one-time unlock code.',
                       style: TextStyle(fontSize: 12.5, height: 1.4),
                     ),
                   ),
                 ],
+              ),
+            ),
+          ],
+        );
+
+      default:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _heading(
+              'Set up protection & tracking',
+              'Grant these once so screen time, floating timer, and app locking work seamlessly.',
+              muted,
+            ),
+            _permissionCard(
+              icon: Icons.insights_rounded,
+              title: 'Usage Access',
+              subtitle: 'Records your full daily screen time vs. focus curves.',
+              granted: state.hasUsagePermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestUsageAccess,
+            ),
+            _permissionCard(
+              icon: Icons.picture_in_picture_alt_rounded,
+              title: 'Display Over Other Apps',
+              subtitle: 'Shows the mini countdown bar above other apps.',
+              granted: state.hasOverlayPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestOverlayAccess,
+            ),
+            _permissionCard(
+              icon: Icons.accessibility_new_rounded,
+              title: 'Accessibility Blocker',
+              subtitle: 'Locks blocked apps while a focus block is running.',
+              granted: state.hasAccessibilityPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestAccessibilityAccess,
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                'Android 13+ tip: If Accessibility appears greyed out ("Restricted setting"), open Settings → Apps → Riodart → ⋮ → Allow restricted settings.',
+                style: TextStyle(fontSize: 11.5, color: muted, height: 1.35),
               ),
             ),
           ],
