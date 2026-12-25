@@ -3,25 +3,27 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  // Dark Botanical Obsidian palette
-  static const Color darkBg = Color(0xFF091116);
-  static const Color darkSurface = Color(0xFF111D24);
-  static const Color darkSurfaceAlt = Color(0xFF162630);
-  static const Color darkBorder = Color(0xFF213643);
-  static const Color darkTextPrimary = Color(0xFFF1F5F4);
-  static const Color darkTextSecondary = Color(0xFF93A8B1);
+  // Calm Obsidian Dark palette (borderless tonal hierarchy)
+  static const Color darkBg = Color(0xFF070D11);
+  static const Color darkSurface = Color(0xFF101920);
+  static const Color darkSurfaceAlt = Color(0xFF16232C);
+  static const Color darkSurfaceElevated = Color(0xFF1C2C37);
+  static const Color darkDivider = Color(0xFF1D2D37);
+  static const Color darkTextPrimary = Color(0xFFF2F6F5);
+  static const Color darkTextSecondary = Color(0xFF8EA3AD);
   static const Color darkMint = Color(0xFFBFE8D1);
   static const Color darkOuterRing = Color(0xFFEEF1F6);
   static const Color darkDart = Color(0xFFF44336);
 
-  // Calm Editorial Light palette
-  static const Color lightBg = Color(0xFFF5F6F3);
+  // Calm Editorial Light palette (borderless tonal hierarchy)
+  static const Color lightBg = Color(0xFFF2F4F0);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceAlt = Color(0xFFECF0EC);
-  static const Color lightBorder = Color(0xFFDCE3DD);
-  static const Color lightTextPrimary = Color(0xFF13222B);
-  static const Color lightTextSecondary = Color(0xFF5D717A);
-  static const Color lightTeal = Color(0xFF1E7B6C);
+  static const Color lightSurfaceAlt = Color(0xFFE9EDE8);
+  static const Color lightSurfaceElevated = Color(0xFFE1E7E0);
+  static const Color lightDivider = Color(0xFFDCE2DB);
+  static const Color lightTextPrimary = Color(0xFF122028);
+  static const Color lightTextSecondary = Color(0xFF5D7079);
+  static const Color lightTeal = Color(0xFF1B7768);
   static const Color lightOuterRing = Color(0xFF1C2A3A);
   static const Color lightDart = Color(0xFFE0523B);
 
@@ -36,14 +38,26 @@ class AppColors {
 class AppConstants {
   AppConstants._();
 
-  // Google AdMob official test banner unit ID (replace with live unit ID before store release)
+  // Optional backend yt-dlp extraction endpoint passed at build time via --dart-define=YTDLP_API_URL=...
+  static const String ytdlpApiUrl = String.fromEnvironment('YTDLP_API_URL');
+
+  // Official Google Mobile Ads TEST unit IDs for development/testing (swap with live IDs before Play release)
   static const String androidBannerAdUnitId =
       'ca-app-pub-3940256099942544/6300978111';
+  static const String androidNativeAdUnitId =
+      'ca-app-pub-3940256099942544/2247696110';
+  static const String androidInterstitialAdUnitId =
+      'ca-app-pub-3940256099942544/1033173712';
+  static const String androidRewardedAdUnitId =
+      'ca-app-pub-3940256099942544/5224354917';
 
   static const List<String> focusMusicTracks = [
     'Silent Mode',
+    'Brown Noise',
+    'Pink Noise',
+    'Alpha Binaural Beats (10 Hz)',
+    'Beta Binaural Beats (18 Hz)',
     'Midnight Rain',
-    'Warm Brown Noise',
     'Forest Cabin',
     'Deep Library',
   ];
