@@ -60,8 +60,7 @@ extension StudyPlanInfo on StudyPlanType {
     }
   }
 
-  int get baseBreakMinutes =>
-      this == StudyPlanType.focusAchiever ? 10 : 5;
+  int get baseBreakMinutes => this == StudyPlanType.focusAchiever ? 10 : 5;
 }
 
 class PomodoroSegment {
@@ -83,11 +82,13 @@ class PomodoroSegment {
 class PomodoroPresetOption {
   final int blockCount;
   final int totalMinutes;
+  final int focusOnlyMinutes;
   final String formulaLabel;
 
   const PomodoroPresetOption({
     required this.blockCount,
     required this.totalMinutes,
+    required this.focusOnlyMinutes,
     required this.formulaLabel,
   });
 }
@@ -160,6 +161,7 @@ class AppState extends ChangeNotifier {
   String onboardingPhoneUsage = '';
   int dailyGoalHours = 2;
   StudyPlanType studyPlan = StudyPlanType.focusDeveloper;
+  int selectedBlockCount = 2;
 
   // Server stats (read-only) + local ledger
   int _remoteFocusSeconds = 0;
@@ -209,6 +211,17 @@ class AppState extends ChangeNotifier {
   int activeSegmentEndEpochMs = 0;
   int _unsavedTicks = 0;
   Timer? _ticker;
+
+  /// True while a session is actively running or paused mid-session (locks total session time).
+  bool get hasSessionInProgress {
+    if (isTimerRunning) return true;
+    if (currentSegmentIndex > 0) return true;
+    if (activeSegments.isNotEmpty &&
+        segmentRemainingSeconds < activeSegments.first.totalSeconds) {
+      return true;
+    }
+    return false;
+  }
 
   // Offline synthesized ambient audio
   String selectedFocusMusic = AppConstants.focusMusicTracks.first;
@@ -323,6 +336,7 @@ class AppState extends ChangeNotifier {
     onboardingPhoneUsage = '';
     dailyGoalHours = 2;
     studyPlan = StudyPlanType.focusDeveloper;
+    selectedBlockCount = 2;
     _remoteFocusSeconds = 0;
     _remoteCompletedBlocks = 0;
     totalStudySeconds = 0;
@@ -421,6 +435,9 @@ class AppState extends ChangeNotifier {
                 .clamp(0, StudyPlanType.values.length - 1);
         studyPlan = StudyPlanType.values[planIdx];
         account = account.copyWith(birthYear: onboardingBirthYear);
+        if (!hasSessionInProgress) {
+          _configureDefaultPomodoro(blockCount: selectedBlockCount);
+        }
       }
 
       final stats = await AuthService.fetchUserStats(userId);
@@ -527,6 +544,43 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Updates the user's Pomodoro level anytime from Settings.
+  /// Returns true if applied immediately, or false if queued so an in-progress session keeps its total time.
+  Future<bool> setStudyPlan(StudyPlanType plan) async {
+    studyPlan = plan;
+    final appliedNow = !hasSessionInProgress;
+    if (appliedNow) {
+      _configureDefaultPomodoro(blockCount: selectedBlockCount);
+    }
+    await _saveUserToDisk();
+    _safeNotify();
+
+    if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
+      try {
+        await AuthService.updateStudyPreferences(
+          userId: _activeUserId,
+          studyPlan: plan.index,
+        );
+      } catch (_) {}
+    }
+    return appliedNow;
+  }
+
+  Future<void> setDailyGoalHours(int hours) async {
+    dailyGoalHours = hours.clamp(1, 24);
+    await _saveUserToDisk();
+    _safeNotify();
+
+    if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
+      try {
+        await AuthService.updateStudyPreferences(
+          userId: _activeUserId,
+          dailyGoalHours: dailyGoalHours,
+        );
+      } catch (_) {}
+    }
+  }
+
   Future<void> completeOnboarding({
     required String displayName,
     required String heardFrom,
@@ -570,7 +624,7 @@ class AppState extends ChangeNotifier {
       parentEmail: parentEmail.trim(),
     );
 
-    _configureDefaultPomodoro(blockCount: 2);
+    _configureDefaultPomodoro(blockCount: selectedBlockCount);
     await _pushBlockerConfig(enabled: false);
     await _saveUserToDisk();
 
@@ -643,14 +697,30 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  // Pomodoro helpers
-  int get currentStudyBlockMinutes {
+  // Pomodoro level calculation helpers
+  int studyMinutesForPlan(StudyPlanType plan) {
     final bonusSteps = displayedCompletedBlocks ~/ 3;
-    return (studyPlan.baseStudyMinutes + bonusSteps * 5).clamp(15, 60);
+    return (plan.baseStudyMinutes + bonusSteps * 5).clamp(15, 60);
   }
 
-  int get currentBreakBlockMinutes =>
-      currentStudyBlockMinutes >= 35 ? 10 : studyPlan.baseBreakMinutes;
+  int breakMinutesForPlan(StudyPlanType plan) {
+    final s = studyMinutesForPlan(plan);
+    return s >= 35 ? 10 : plan.baseBreakMinutes;
+  }
+
+  int totalMinutesForPlan(StudyPlanType plan, int blockCount) {
+    final s = studyMinutesForPlan(plan);
+    final b = breakMinutesForPlan(plan);
+    final c = blockCount.clamp(1, 3);
+    return (c * s) + ((c - 1) * b);
+  }
+
+  int get currentStudyBlockMinutes => studyMinutesForPlan(studyPlan);
+
+  int get currentBreakBlockMinutes => breakMinutesForPlan(studyPlan);
+
+  int get nextSessionPlannedMinutes =>
+      totalMinutesForPlan(studyPlan, selectedBlockCount);
 
   List<PomodoroPresetOption> get pomodoroPresets {
     final s = currentStudyBlockMinutes;
@@ -666,6 +736,7 @@ class AppState extends ChangeNotifier {
       return PomodoroPresetOption(
         blockCount: count,
         totalMinutes: total,
+        focusOnlyMinutes: count * s,
         formulaLabel: parts.join('+'),
       );
     });
@@ -913,13 +984,15 @@ class AppState extends ChangeNotifier {
     return hrs > 0 ? '$hrs:$mins:$secs' : '$mins:$secs';
   }
 
-  void _configureDefaultPomodoro({int blockCount = 2}) {
+  void _configureDefaultPomodoro({int? blockCount}) {
+    final count = (blockCount ?? selectedBlockCount).clamp(1, 3);
+    selectedBlockCount = count;
     final s = currentStudyBlockMinutes;
     final b = currentBreakBlockMinutes;
     final segs = <PomodoroSegment>[];
-    for (int i = 0; i < blockCount; i++) {
+    for (int i = 0; i < count; i++) {
       segs.add(PomodoroSegment(isBreak: false, minutes: s));
-      if (i < blockCount - 1) {
+      if (i < count - 1) {
         segs.add(PomodoroSegment(isBreak: true, minutes: b));
       }
     }
@@ -931,11 +1004,17 @@ class AppState extends ChangeNotifier {
     activeSegmentEndEpochMs = 0;
   }
 
-  void selectPomodoroBlockCount(int count) {
-    if (isTimerRunning) return;
-    _configureDefaultPomodoro(blockCount: count.clamp(1, 3));
-    _saveUserToDisk();
+  /// Returns true if applied immediately, or false if queued so an active/paused session keeps its total time.
+  Future<bool> selectPomodoroBlockCount(int count) async {
+    final clamped = count.clamp(1, 3);
+    selectedBlockCount = clamped;
+    final appliedNow = !hasSessionInProgress;
+    if (appliedNow) {
+      _configureDefaultPomodoro(blockCount: clamped);
+    }
+    await _saveUserToDisk();
     _safeNotify();
+    return appliedNow;
   }
 
   void startQuickSprint(int minutes) {
@@ -1092,7 +1171,7 @@ class AppState extends ChangeNotifier {
                 finishedEnd + currentSegment.totalSeconds * 1000;
           } else {
             _stopRunningInternals();
-            _configureDefaultPomodoro(blockCount: 2);
+            _configureDefaultPomodoro();
             break;
           }
         }
@@ -1129,6 +1208,8 @@ class AppState extends ChangeNotifier {
       final planIdx = prefs.getInt(_k('studyPlanIndex')) ?? 1;
       studyPlan = StudyPlanType
           .values[planIdx.clamp(0, StudyPlanType.values.length - 1)];
+      selectedBlockCount =
+          (prefs.getInt(_k('selectedBlockCount')) ?? 2).clamp(1, 3);
       completedStudyBlocksTotal =
           prefs.getInt(_k('completedStudyBlocksTotal')) ?? 0;
       totalStudySeconds = prefs.getInt(_k('totalStudySeconds')) ?? 0;
@@ -1230,7 +1311,7 @@ class AppState extends ChangeNotifier {
             d.map((e) => PomodoroSegment.fromMap(JsonMap.from(e as Map))).toList();
       }
       if (activeSegments.isEmpty) {
-        _configureDefaultPomodoro(blockCount: 2);
+        _configureDefaultPomodoro(blockCount: selectedBlockCount);
       } else {
         currentSegmentIndex = (prefs.getInt(_k('currentSegmentIndex')) ?? 0)
             .clamp(0, activeSegments.length - 1);
@@ -1247,7 +1328,7 @@ class AppState extends ChangeNotifier {
         await reconcileBackgroundTimer();
       }
     } catch (_) {
-      _configureDefaultPomodoro(blockCount: 2);
+      _configureDefaultPomodoro(blockCount: selectedBlockCount);
     }
   }
 
@@ -1268,6 +1349,7 @@ class AppState extends ChangeNotifier {
       await prefs.setString(_k('onboardingPhoneUsage'), onboardingPhoneUsage);
       await prefs.setInt(_k('dailyGoalHours'), dailyGoalHours);
       await prefs.setInt(_k('studyPlanIndex'), studyPlan.index);
+      await prefs.setInt(_k('selectedBlockCount'), selectedBlockCount);
       await prefs.setInt(
           _k('completedStudyBlocksTotal'), completedStudyBlocksTotal);
       await prefs.setInt(_k('totalStudySeconds'), totalStudySeconds);
@@ -1432,7 +1514,7 @@ class AppState extends ChangeNotifier {
             _syncNativeTimerAndOverlay();
           } else {
             _stopRunningInternals();
-            _configureDefaultPomodoro(blockCount: 2);
+            _configureDefaultPomodoro();
             await _saveUserToDisk();
             await refreshPermissionsAndScreenTime();
             _safeNotify();
@@ -1477,8 +1559,8 @@ class AppState extends ChangeNotifier {
         overlayMode == TimerOverlayMode.pill) {
       overlayMode = TimerOverlayMode.card;
     }
-    if (segmentRemainingSeconds <= 0) {
-      _configureDefaultPomodoro(blockCount: 2);
+    if (segmentRemainingSeconds <= 0 || activeSegments.isEmpty) {
+      _configureDefaultPomodoro();
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -1524,7 +1606,7 @@ class AppState extends ChangeNotifier {
     _stopRunningInternals();
     unawaited(NativeBridge.stopFocusAudio());
     isFocusMusicPlaying = false;
-    _configureDefaultPomodoro(blockCount: 2);
+    _configureDefaultPomodoro();
     overlayMode = TimerOverlayMode.pill;
     _saveUserToDisk();
     _safeNotify();
@@ -1542,7 +1624,7 @@ class AppState extends ChangeNotifier {
     _weeklyDistractingMsHistory.clear();
     tasks.clear();
     lectures.clear();
-    _configureDefaultPomodoro(blockCount: 2);
+    _configureDefaultPomodoro();
     await _saveUserToDisk();
     _safeNotify();
   }
