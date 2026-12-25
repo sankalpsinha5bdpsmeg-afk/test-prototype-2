@@ -25,9 +25,20 @@ enum AppDestination { dashboard, idnfls, youtube, leaderboard, settings }
 
 enum TimerOverlayMode { hidden, pill, card, fullscreen }
 
-enum StudyPlanType { focusBuilder, focusDeveloper, focusAchiever }
+enum StudyPlanType {
+  focusBuilder,
+  focusDeveloper,
+  focusAchiever,
+  commonGround,
+}
 
 extension StudyPlanInfo on StudyPlanType {
+  static const List<StudyPlanType> startingPlans = [
+    StudyPlanType.focusBuilder,
+    StudyPlanType.focusDeveloper,
+    StudyPlanType.focusAchiever,
+  ];
+
   String get displayName {
     switch (this) {
       case StudyPlanType.focusBuilder:
@@ -36,17 +47,34 @@ extension StudyPlanInfo on StudyPlanType {
         return 'Focus Developer';
       case StudyPlanType.focusAchiever:
         return 'Focus Achiever';
+      case StudyPlanType.commonGround:
+        return 'Common Ground';
     }
   }
 
   String get subtitle {
     switch (this) {
       case StudyPlanType.focusBuilder:
-        return 'Gentle ramp · 20m focus / 5m break';
+        return 'Starting ramp · 20m focus / 5m break';
       case StudyPlanType.focusDeveloper:
-        return 'Steady rhythm · 25m focus / 5m break';
+        return 'Day 14 milestone · 25m focus / 5m break';
       case StudyPlanType.focusAchiever:
-        return 'Deep immersion · 40m focus / 10m break';
+        return 'Day 35 milestone · 40m focus / 10m break';
+      case StudyPlanType.commonGround:
+        return 'Day 60 common ground · 45m focus / 10m break';
+    }
+  }
+
+  int get milestoneDays {
+    switch (this) {
+      case StudyPlanType.focusBuilder:
+        return 0;
+      case StudyPlanType.focusDeveloper:
+        return 14;
+      case StudyPlanType.focusAchiever:
+        return 35;
+      case StudyPlanType.commonGround:
+        return 60;
     }
   }
 
@@ -58,10 +86,21 @@ extension StudyPlanInfo on StudyPlanType {
         return 25;
       case StudyPlanType.focusAchiever:
         return 40;
+      case StudyPlanType.commonGround:
+        return 45;
     }
   }
 
-  int get baseBreakMinutes => this == StudyPlanType.focusAchiever ? 10 : 5;
+  int get baseBreakMinutes {
+    switch (this) {
+      case StudyPlanType.focusBuilder:
+      case StudyPlanType.focusDeveloper:
+        return 5;
+      case StudyPlanType.focusAchiever:
+      case StudyPlanType.commonGround:
+        return 10;
+    }
+  }
 }
 
 class ForceExitEntry {
@@ -168,6 +207,9 @@ class _TransitionCopy {
 
 class AppState extends ChangeNotifier {
   static const int maxForceExitsPerMonth = 4;
+  static const int developerMilestoneDays = 14;
+  static const int achieverMilestoneDays = 35;
+  static const int commonGroundMilestoneDays = 60;
 
   final Completer<void> _initCompleter = Completer<void>();
   final BlockerPlatform _blocker = BlockerPlatform();
@@ -176,6 +218,7 @@ class AppState extends ChangeNotifier {
   bool _handlingSegmentTransition = false;
   bool _syncingSessions = false;
   bool _syncingForceExits = false;
+  bool _hasHydratedHistory = false;
   String _activeUserId = '';
 
   Future<void> get initializedFuture => _initCompleter.future;
@@ -229,6 +272,49 @@ class AppState extends ChangeNotifier {
   StudyPlanType studyPlan = StudyPlanType.focusDeveloper;
   int selectedBlockCount = 2;
 
+  // Long-term Focus Journey (cumulative study days; missed days NEVER reset)
+  final Set<String> _studyDayKeys = {};
+  int _remoteJourneyStudyDays = 0;
+  int _journeyLastMilestone = 0; // 0, 14, 35, or 60
+  StudyPlanType? pendingJourneyPromotion;
+
+  int get journeyStudyDays =>
+      math.max(_studyDayKeys.length, _remoteJourneyStudyDays);
+
+  int get journeyLastMilestone => _journeyLastMilestone;
+
+  double get journeyOverallProgress =>
+      (journeyStudyDays / commonGroundMilestoneDays)
+          .clamp(0.0, 1.0)
+          .toDouble();
+
+  StudyPlanType? get nextJourneyPlan {
+    final d = journeyStudyDays;
+    if (d < developerMilestoneDays) return StudyPlanType.focusDeveloper;
+    if (d < achieverMilestoneDays) return StudyPlanType.focusAchiever;
+    if (d < commonGroundMilestoneDays) return StudyPlanType.commonGround;
+    return null;
+  }
+
+  int get nextJourneyTargetDays {
+    final d = journeyStudyDays;
+    if (d < developerMilestoneDays) return developerMilestoneDays;
+    if (d < achieverMilestoneDays) return achieverMilestoneDays;
+    return commonGroundMilestoneDays;
+  }
+
+  int get daysToNextJourneyMilestone =>
+      math.max(0, nextJourneyTargetDays - journeyStudyDays);
+
+  String get journeyProgressHeadline {
+    final next = nextJourneyPlan;
+    if (next == null) {
+      return 'Common Ground reached · $journeyStudyDays study days';
+    }
+    final rem = daysToNextJourneyMilestone;
+    return '$rem ${rem == 1 ? 'study day' : 'study days'} to ${next.displayName}';
+  }
+
   // Server stats (read-only) + local ledger
   int _remoteFocusSeconds = 0;
   int _remoteCompletedBlocks = 0;
@@ -248,6 +334,13 @@ class AppState extends ChangeNotifier {
   // Sword celebration tracking
   int _lastCelebratedSwordLevel = 0;
   SwordRank? pendingSwordCelebration;
+
+  // Streak break & reset tracking
+  int _lastKnownStreak = 0;
+  String _lastActiveStudyDateKey = '';
+  String _lastStreakBrokenNotifiedKey = '';
+  bool pendingStreakBrokenDialog = false;
+  int brokenStreakPreviousCount = 0;
 
   // Server-backed Force Exit tracking (4 per IST month, with offline queue)
   int? _serverForceExitsLeft;
@@ -429,6 +522,154 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
+  void dismissJourneyPromotion() {
+    if (pendingJourneyPromotion == null) return;
+    pendingJourneyPromotion = null;
+    _saveUserToDisk();
+    _safeNotify();
+  }
+
+  void dismissStreakBrokenDialog() {
+    pendingStreakBrokenDialog = false;
+    _lastKnownStreak = 0;
+    if (_lastActiveStudyDateKey.isNotEmpty) {
+      _lastStreakBrokenNotifiedKey = _lastActiveStudyDateKey;
+    }
+    _saveUserToDisk();
+    _safeNotify();
+  }
+
+  /// Collects every distinct study day (`YYYY-MM-DD`) where a session completed or >= 60s focused.
+  /// Missed days NEVER remove entries from `_studyDayKeys`.
+  void _syncStudyDayKeysFromDailyMaps() {
+    for (final k in {..._dailySessions.keys, ..._dailyFocusSeconds.keys}) {
+      if ((_dailySessions[k] ?? 0) > 0 || (_dailyFocusSeconds[k] ?? 0) >= 60) {
+        _studyDayKeys.add(k);
+      }
+    }
+    for (final s in _sessionLedger) {
+      if (s.userId != _activeUserId) continue;
+      if (s.completed || s.durationSeconds >= 60) {
+        _studyDayKeys.add(_dateKey(s.startedAtUtc.toLocal()));
+      }
+    }
+  }
+
+  /// Evaluates the 14 / 35 / 60 cumulative study-day progression without overriding manual choices
+  /// made after a milestone was already passed.
+  Future<void> _evaluateJourneyProgression({
+    bool allowModal = true,
+    bool syncRemote = true,
+  }) async {
+    _syncStudyDayKeysFromDailyMaps();
+    final days = journeyStudyDays;
+    bool promoted = false;
+    bool milestoneChanged = false;
+
+    if (days >= commonGroundMilestoneDays &&
+        _journeyLastMilestone < commonGroundMilestoneDays) {
+      _journeyLastMilestone = commonGroundMilestoneDays;
+      milestoneChanged = true;
+      if (studyPlan != StudyPlanType.commonGround) {
+        studyPlan = StudyPlanType.commonGround;
+        if (!hasSessionInProgress) {
+          _configureDefaultPomodoro(blockCount: selectedBlockCount);
+        }
+        if (allowModal) {
+          pendingJourneyPromotion = StudyPlanType.commonGround;
+        }
+        promoted = true;
+      }
+    } else if (days >= achieverMilestoneDays &&
+        _journeyLastMilestone < achieverMilestoneDays) {
+      _journeyLastMilestone = achieverMilestoneDays;
+      milestoneChanged = true;
+      if (studyPlan == StudyPlanType.focusBuilder ||
+          studyPlan == StudyPlanType.focusDeveloper) {
+        studyPlan = StudyPlanType.focusAchiever;
+        if (!hasSessionInProgress) {
+          _configureDefaultPomodoro(blockCount: selectedBlockCount);
+        }
+        if (allowModal) {
+          pendingJourneyPromotion = StudyPlanType.focusAchiever;
+        }
+        promoted = true;
+      }
+    } else if (days >= developerMilestoneDays &&
+        _journeyLastMilestone < developerMilestoneDays) {
+      _journeyLastMilestone = developerMilestoneDays;
+      milestoneChanged = true;
+      if (studyPlan == StudyPlanType.focusBuilder) {
+        studyPlan = StudyPlanType.focusDeveloper;
+        if (!hasSessionInProgress) {
+          _configureDefaultPomodoro(blockCount: selectedBlockCount);
+        }
+        if (allowModal) {
+          pendingJourneyPromotion = StudyPlanType.focusDeveloper;
+        }
+        promoted = true;
+      }
+    }
+
+    if (promoted || milestoneChanged) {
+      await _saveUserToDisk();
+      if (syncRemote && AuthService.isInitialized && _activeUserId.isNotEmpty) {
+        unawaited(AuthService.saveJourneyState(
+          userId: _activeUserId,
+          studyPlanIndex: studyPlan.index,
+          journeyStudyDays: days,
+          journeyLastMilestone: _journeyLastMilestone,
+        ));
+      }
+      _safeNotify();
+    }
+  }
+
+  /// Checks whether the user missed at least one full calendar day without doing a session.
+  /// If so, resets the streak to 0 and triggers `"You Broke Your Streak. Let's Start Fresh"` once.
+  void _evaluateStreakBreak({bool canShowDialog = true}) {
+    _syncStudyDayKeysFromDailyMaps();
+
+    String latestKey = _lastActiveStudyDateKey;
+    for (final k in _studyDayKeys) {
+      if (k.compareTo(latestKey) > 0) {
+        latestKey = k;
+      }
+    }
+    if (latestKey.isEmpty) {
+      pendingStreakBrokenDialog = false;
+      return;
+    }
+
+    _lastActiveStudyDateKey = latestKey;
+    final lastDt = DateTime.tryParse(latestKey);
+    if (lastDt == null) return;
+
+    final todayDt = _dayAtOffset(0);
+    final todayUtc = DateTime.utc(todayDt.year, todayDt.month, todayDt.day);
+    final lastUtc = DateTime.utc(lastDt.year, lastDt.month, lastDt.day);
+    final daysSinceLast = todayUtc.difference(lastUtc).inDays;
+
+    if (daysSinceLast <= 1) {
+      final cur = currentStreak;
+      if (cur > 0) {
+        _lastKnownStreak = cur;
+      }
+      pendingStreakBrokenDialog = false;
+    } else if (canShowDialog &&
+        _hasHydratedHistory &&
+        _lastStreakBrokenNotifiedKey != latestKey) {
+      brokenStreakPreviousCount = math.max(_lastKnownStreak, 1);
+      pendingStreakBrokenDialog = true;
+    }
+  }
+
+  void checkDailyStatusOnResume() {
+    _evaluateStreakBreak(canShowDialog: _hasHydratedHistory);
+    unawaited(_evaluateJourneyProgression(allowModal: true, syncRemote: true));
+    _safeNotify();
+  }
+
   void _scheduleSwordReminder() {
     final eval = swordEvaluation;
     final next = eval.nextRank;
@@ -491,12 +732,13 @@ class AppState extends ChangeNotifier {
         _dailySessions[k] = cnt;
       }
     });
+    _syncStudyDayKeysFromDailyMaps();
   }
 
   Future<void> _mergeFocusHistoryFromSupabase(String userId) async {
     try {
       final remoteSessions =
-          await AuthService.fetchRecentFocusSessions(userId, days: 28);
+          await AuthService.fetchRecentFocusSessions(userId, days: 365);
       if (_activeUserId != userId) return;
 
       final combinedSecs = <String, int>{};
@@ -510,9 +752,11 @@ class AppState extends ChangeNotifier {
         if (s.completed) {
           combinedCount[k] = (combinedCount[k] ?? 0) + 1;
         }
+        if (s.completed || s.durationSeconds >= 60) {
+          _studyDayKeys.add(k);
+        }
       }
 
-      // Include unsynced local ledger entries without double-counting remote rows
       for (final local in _sessionLedger) {
         if (local.userId != userId || local.synced) continue;
         if (local.id.isNotEmpty && remoteIds.contains(local.id)) continue;
@@ -520,6 +764,9 @@ class AppState extends ChangeNotifier {
         combinedSecs[k] = (combinedSecs[k] ?? 0) + local.durationSeconds;
         if (local.completed) {
           combinedCount[k] = (combinedCount[k] ?? 0) + 1;
+        }
+        if (local.completed || local.durationSeconds >= 60) {
+          _studyDayKeys.add(k);
         }
       }
 
@@ -533,6 +780,7 @@ class AppState extends ChangeNotifier {
           _dailySessions[k] = cnt;
         }
       });
+      _syncStudyDayKeysFromDailyMaps();
     } catch (_) {}
   }
 
@@ -678,6 +926,7 @@ class AppState extends ChangeNotifier {
     unawaited(NativeBridge.stopFocusAudio());
     isFocusMusicPlaying = false;
     _activeUserId = '';
+    _hasHydratedHistory = false;
     isAuthenticated = false;
     hasCompletedOnboarding = false;
     account = const UserAccount();
@@ -692,12 +941,21 @@ class AppState extends ChangeNotifier {
     dailyGoalHours = 2;
     studyPlan = StudyPlanType.focusDeveloper;
     selectedBlockCount = 2;
+    _studyDayKeys.clear();
+    _remoteJourneyStudyDays = 0;
+    _journeyLastMilestone = 0;
+    pendingJourneyPromotion = null;
     _remoteFocusSeconds = 0;
     _remoteCompletedBlocks = 0;
     totalStudySeconds = 0;
     completedStudyBlocksTotal = 0;
     _lastCelebratedSwordLevel = 0;
     pendingSwordCelebration = null;
+    _lastKnownStreak = 0;
+    _lastActiveStudyDateKey = '';
+    _lastStreakBrokenNotifiedKey = '';
+    pendingStreakBrokenDialog = false;
+    brokenStreakPreviousCount = 0;
     _serverForceExitsLeft = null;
     _forceExitLedger.clear();
     selectedDayIndex = 6;
@@ -760,7 +1018,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _hydrateFromSupabase(String userId) async {
-    if (!AuthService.isInitialized || userId.isEmpty) return;
+    if (!AuthService.isInitialized || userId.isEmpty) {
+      _hasHydratedHistory = true;
+      _evaluateStreakBreak(canShowDialog: true);
+      return;
+    }
     try {
       final profile = await AuthService.fetchProfile(userId);
       if (_activeUserId != userId) return;
@@ -774,6 +1036,9 @@ class AppState extends ChangeNotifier {
 
       final ob = await AuthService.fetchOnboarding(userId);
       if (_activeUserId != userId) return;
+      final journeyMeta = await AuthService.fetchJourneyMetadata();
+      if (_activeUserId != userId) return;
+
       if (ob != null) {
         hasCompletedOnboarding = true;
         onboardingHeardFrom = ob['heard_from'] as String? ?? onboardingHeardFrom;
@@ -794,17 +1059,35 @@ class AppState extends ChangeNotifier {
         dailyGoalHours =
             ((ob['daily_goal_hours'] as num?)?.toInt() ?? dailyGoalHours)
                 .clamp(1, 24);
-        final planIdx =
-            ((ob['study_plan'] as num?)?.toInt() ?? studyPlan.index)
-                .clamp(0, StudyPlanType.values.length - 1);
-        studyPlan = StudyPlanType.values[planIdx];
+      }
+
+      // Resolve exact StudyPlanType across user_metadata (0..3) and onboarding (0..2/3)
+      final obPlanIdx = (ob?['study_plan'] as num?)?.toInt();
+      final resolvedPlanIdx = journeyMeta.studyPlanIndex ?? obPlanIdx;
+      if (resolvedPlanIdx != null) {
+        studyPlan = StudyPlanType.values[
+            resolvedPlanIdx.clamp(0, StudyPlanType.values.length - 1)];
+      }
+      final obJourneyDays = (ob?['journey_study_days'] as num?)?.toInt() ?? 0;
+      final obLastMilestone =
+          (ob?['journey_last_milestone'] as num?)?.toInt() ?? 0;
+      _remoteJourneyStudyDays = math.max(
+        _remoteJourneyStudyDays,
+        math.max(journeyMeta.studyDays, obJourneyDays),
+      );
+      _journeyLastMilestone = math.max(
+        _journeyLastMilestone,
+        math.max(journeyMeta.lastMilestone, obLastMilestone),
+      );
+
+      if (ob != null) {
         account = account.copyWith(birthYear: onboardingBirthYear);
         if (!hasSessionInProgress) {
           _configureDefaultPomodoro(blockCount: selectedBlockCount);
         }
       }
 
-      // Restore parent email across logins/reinstalls (user_metadata -> profiles -> onboarding -> local)
+      // Restore parent email across logins/reinstalls
       final metaParent = await AuthService.fetchUserMetadataParentEmail();
       if (_activeUserId != userId) return;
       final profileParent = (profile?['parent_email']?.toString() ?? '').trim();
@@ -821,7 +1104,6 @@ class AppState extends ChangeNotifier {
       );
       if (resolvedParent.isNotEmpty) {
         account = account.copyWith(parentEmail: resolvedParent);
-        // Backfill to user_metadata if an older build stored it only locally
         if (!AuthService.isValidEmail(metaParent)) {
           unawaited(AuthService.saveParentEmail(
             userId: userId,
@@ -837,13 +1119,30 @@ class AppState extends ChangeNotifier {
         _remoteCompletedBlocks = stats.completedBlocks;
       }
 
-      // Restore daily focus breakdown for Weekly Rhythm & 14-day chart
       await _mergeFocusHistoryFromSupabase(userId);
       if (_activeUserId != userId) return;
 
+      await _evaluateJourneyProgression(allowModal: true, syncRemote: true);
+      if (journeyMeta.studyPlanIndex == null && hasCompletedOnboarding) {
+        unawaited(AuthService.saveJourneyState(
+          userId: userId,
+          studyPlanIndex: studyPlan.index,
+          journeyStudyDays: journeyStudyDays,
+          journeyLastMilestone: _journeyLastMilestone,
+        ));
+      }
+
       _checkSwordMilestone(seedOnly: _lastCelebratedSwordLevel <= 0);
       await _saveUserToDisk();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (_activeUserId == userId) {
+        _hasHydratedHistory = true;
+        _evaluateStreakBreak(canShowDialog: true);
+        await _saveUserToDisk();
+        _safeNotify();
+      }
+    }
   }
 
   Future<void> markExistingLoginReady() async {
@@ -906,7 +1205,6 @@ class AppState extends ChangeNotifier {
       _serverForceExitsLeft = left;
       await _saveUserToDisk();
     } catch (_) {
-      // Offline — keep last known count + local ledger
     } finally {
       isForceExitLoading = false;
       _safeNotify();
@@ -943,9 +1241,7 @@ class AppState extends ChangeNotifier {
           remaining: forceExitsLeft,
           usedOffline: false,
         );
-      } catch (_) {
-        // Offline fallback: enforce local IST monthly cap of 4 and queue for sync
-      }
+      } catch (_) {}
     }
 
     if (localForceExitsThisMonth >= maxForceExitsPerMonth) {
@@ -998,6 +1294,14 @@ class AppState extends ChangeNotifier {
       completed: completed,
       synced: false,
     ));
+
+    if (completed || capped >= 60) {
+      final k = _dateKey(clampedStart.toLocal());
+      _studyDayKeys.add(k);
+      if (k.compareTo(_lastActiveStudyDateKey) > 0) {
+        _lastActiveStudyDateKey = k;
+      }
+    }
   }
 
   Future<void> syncPendingSessions() async {
@@ -1028,6 +1332,8 @@ class AppState extends ChangeNotifier {
         _remoteCompletedBlocks = stats.completedBlocks;
       }
       await _mergeFocusHistoryFromSupabase(_activeUserId);
+      await _evaluateJourneyProgression(allowModal: true, syncRemote: true);
+      _evaluateStreakBreak(canShowDialog: _hasHydratedHistory);
       _checkSwordMilestone();
       _scheduleSwordReminder();
       unawaited(syncPendingForceExits());
@@ -1061,6 +1367,7 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Changes the user's Focus Plan choice manually and persists it locally & in Supabase.
   Future<bool> setStudyPlan(StudyPlanType plan) async {
     studyPlan = plan;
     final appliedNow = !hasSessionInProgress;
@@ -1071,12 +1378,12 @@ class AppState extends ChangeNotifier {
     _safeNotify();
 
     if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
-      try {
-        await AuthService.updateStudyPreferences(
-          userId: _activeUserId,
-          studyPlan: plan.index,
-        );
-      } catch (_) {}
+      unawaited(AuthService.saveJourneyState(
+        userId: _activeUserId,
+        studyPlanIndex: plan.index,
+        journeyStudyDays: journeyStudyDays,
+        journeyLastMilestone: _journeyLastMilestone,
+      ));
     }
     return appliedNow;
   }
@@ -1128,6 +1435,7 @@ class AppState extends ChangeNotifier {
     onboardingPhoneUsage = phoneUsage;
     dailyGoalHours = dailyStudyHours.clamp(1, 24);
     studyPlan = plan;
+    _journeyLastMilestone = 0;
     if (initialBlockedPackages != null) {
       selectedBlockedPackages = StringList.from(initialBlockedPackages);
     }
@@ -1166,6 +1474,12 @@ class AppState extends ChangeNotifier {
           phoneUsage: phoneUsage,
           dailyGoalHours: dailyGoalHours,
           studyPlan: plan.index,
+        );
+        await AuthService.saveJourneyState(
+          userId: _activeUserId,
+          studyPlanIndex: plan.index,
+          journeyStudyDays: journeyStudyDays,
+          journeyLastMilestone: _journeyLastMilestone,
         );
         if (AuthService.isValidEmail(cleanParent)) {
           await AuthService.saveParentEmail(
@@ -1228,6 +1542,55 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
     _clearInMemoryUserData();
     _safeNotify();
+  }
+
+  /// Permanently deletes the account's memory from the app (SharedPreferences,
+  /// SecureStorage, blocker config, timers, daily reminder) and Supabase database.
+  Future<DeleteAccountResult> deleteCurrentAccount() async {
+    final uid = _activeUserId;
+    DeleteAccountResult dbResult =
+        const DeleteAccountResult(deletedFromAuth: false);
+
+    try {
+      if (AuthService.isInitialized && uid.isNotEmpty) {
+        dbResult = await AuthService.deleteAccount(uid);
+      } else {
+        await AuthService.wipeLocalSession();
+      }
+    } catch (e) {
+      dbResult = DeleteAccountResult(
+        deletedFromAuth: false,
+        error: AuthService.friendlyError(e),
+      );
+    }
+
+    try {
+      _stopRunningInternals();
+      unawaited(NativeBridge.stopFocusAudio());
+      await _pushBlockerConfig(enabled: false);
+      try {
+        await _blocker.setBlockedPackages([]);
+      } catch (_) {}
+      unawaited(NativeBridge.scheduleDailySwordReminder(title: '', body: ''));
+
+      final prefs = await SharedPreferences.getInstance();
+      final prefix = uid.isEmpty ? 'anon_' : 'u_${uid}_';
+      final keysToRemove = prefs
+          .getKeys()
+          .where((k) =>
+              k.startsWith(prefix) ||
+              k == 'riodart_pending_onboarding_v3' ||
+              k == 'riodart_pending_login_permissions')
+          .toList();
+      for (final k in keysToRemove) {
+        await prefs.remove(k);
+      }
+    } catch (_) {}
+
+    await AuthService.wipeLocalSession();
+    _clearInMemoryUserData();
+    _safeNotify();
+    return dbResult;
   }
 
   int studyMinutesForPlan(StudyPlanType plan) {
@@ -1343,11 +1706,9 @@ class AppState extends ChangeNotifier {
 
   int get consistentStudyWeeksCount {
     final weeks = <String>{};
-    for (final k in {..._dailyFocusSeconds.keys, ..._dailySessions.keys}) {
-      if ((_dailySessions[k] ?? 0) > 0 || (_dailyFocusSeconds[k] ?? 0) >= 60) {
-        final dt = DateTime.tryParse(k);
-        if (dt != null) weeks.add(_weekKey(dt));
-      }
+    for (final k in _studyDayKeys) {
+      final dt = DateTime.tryParse(k);
+      if (dt != null) weeks.add(_weekKey(dt));
     }
     return weeks.length;
   }
@@ -1394,12 +1755,15 @@ class AppState extends ChangeNotifier {
         totalXp: totalXp,
       );
 
+  /// Streak stays alive only if the user studied today or yesterday;
+  /// missing a full calendar day resets it to 0.
   int _computeCurrentStreak(DateTime today) {
     int streak = 0;
     for (int i = 0; i < 365; i++) {
       final k = _dateKey(DateTime(today.year, today.month, today.day - i));
-      final active =
-          (_dailyFocusSeconds[k] ?? 0) >= 60 || (_dailySessions[k] ?? 0) > 0;
+      final active = (_dailySessions[k] ?? 0) > 0 ||
+          (_dailyFocusSeconds[k] ?? 0) >= 60 ||
+          _studyDayKeys.contains(k);
       if (active) {
         streak++;
       } else if (i == 0) {
@@ -1412,8 +1776,9 @@ class AppState extends ChangeNotifier {
   }
 
   int _computeBestStreak(Set<String> keys) {
-    if (keys.isEmpty) return 0;
-    final dates = keys
+    final merged = {...keys, ..._studyDayKeys};
+    if (merged.isEmpty) return 0;
+    final dates = merged
         .map((k) => DateTime.tryParse(k))
         .whereType<DateTime>()
         .map((d) => DateTime.utc(d.year, d.month, d.day))
@@ -1673,6 +2038,10 @@ class AppState extends ChangeNotifier {
             totalStudySeconds += progressed;
             _dailyFocusSeconds[today] =
                 (_dailyFocusSeconds[today] ?? 0) + progressed;
+            if ((_dailyFocusSeconds[today] ?? 0) >= 60) {
+              _studyDayKeys.add(today);
+              _lastActiveStudyDateKey = today;
+            }
           }
           segmentRemainingSeconds = newRemSec;
           break;
@@ -1691,6 +2060,10 @@ class AppState extends ChangeNotifier {
             _dailyFocusSeconds[segDayKey] =
                 (_dailyFocusSeconds[segDayKey] ?? 0) + leftover;
             _dailySessions[segDayKey] = (_dailySessions[segDayKey] ?? 0) + 1;
+            _studyDayKeys.add(segDayKey);
+            if (segDayKey.compareTo(_lastActiveStudyDateKey) > 0) {
+              _lastActiveStudyDateKey = segDayKey;
+            }
             completedStudyBlocksTotal++;
             completedAny = true;
             if (activeSegmentStartEpochMs > 0) {
@@ -1764,6 +2137,8 @@ class AppState extends ChangeNotifier {
         _syncNativeTimerAndOverlay();
       }
       _checkSwordMilestone();
+      await _evaluateJourneyProgression(allowModal: true, syncRemote: true);
+      _evaluateStreakBreak(canShowDialog: _hasHydratedHistory);
       _scheduleSwordReminder();
       await _saveUserToDisk();
       if (completedAny) unawaited(syncPendingSessions());
@@ -1799,6 +2174,19 @@ class AppState extends ChangeNotifier {
       totalStudySeconds = prefs.getInt(_k('totalStudySeconds')) ?? 0;
       _lastCelebratedSwordLevel =
           prefs.getInt(_k('lastCelebratedSwordLevel')) ?? 0;
+
+      // Journey & Streak persistence
+      _studyDayKeys
+        ..clear()
+        ..addAll(prefs.getStringList(_k('journeyStudyDayKeys')) ?? []);
+      _remoteJourneyStudyDays = prefs.getInt(_k('journeyStudyDaysFloor')) ?? 0;
+      _journeyLastMilestone = prefs.getInt(_k('journeyLastMilestone')) ?? 0;
+      _lastKnownStreak = prefs.getInt(_k('lastKnownStreak')) ?? 0;
+      _lastActiveStudyDateKey =
+          prefs.getString(_k('lastActiveStudyDateKey')) ?? '';
+      _lastStreakBrokenNotifiedKey =
+          prefs.getString(_k('lastStreakBrokenNotifiedKey')) ?? '';
+
       _serverForceExitsLeft = prefs.getInt(_k('serverForceExitsLeft'));
       selectedFocusMusic = prefs.getString(_k('selectedFocusMusic')) ??
           AppConstants.focusMusicTracks.first;
@@ -1910,8 +2298,9 @@ class AppState extends ChangeNotifier {
       final segsJson = prefs.getString(_k('activeSegments'));
       if (segsJson != null) {
         final d = jsonDecode(segsJson) as List<dynamic>;
-        activeSegments =
-            d.map((e) => PomodoroSegment.fromMap(JsonMap.from(e as Map))).toList();
+        activeSegments = d
+            .map((e) => PomodoroSegment.fromMap(JsonMap.from(e as Map)))
+            .toList();
       }
       if (activeSegments.isEmpty) {
         _configureDefaultPomodoro(blockCount: selectedBlockCount);
@@ -1963,6 +2352,19 @@ class AppState extends ChangeNotifier {
       await prefs.setInt(_k('totalStudySeconds'), totalStudySeconds);
       await prefs.setInt(
           _k('lastCelebratedSwordLevel'), _lastCelebratedSwordLevel);
+
+      await prefs.setStringList(
+        _k('journeyStudyDayKeys'),
+        _studyDayKeys.toList()..sort(),
+      );
+      await prefs.setInt(_k('journeyStudyDaysFloor'), journeyStudyDays);
+      await prefs.setInt(_k('journeyLastMilestone'), _journeyLastMilestone);
+      await prefs.setInt(_k('lastKnownStreak'), _lastKnownStreak);
+      await prefs.setString(
+          _k('lastActiveStudyDateKey'), _lastActiveStudyDateKey);
+      await prefs.setString(
+          _k('lastStreakBrokenNotifiedKey'), _lastStreakBrokenNotifiedKey);
+
       if (_serverForceExitsLeft != null) {
         await prefs.setInt(_k('serverForceExitsLeft'), _serverForceExitsLeft!);
       }
@@ -2090,6 +2492,13 @@ class AppState extends ChangeNotifier {
       if (!currentSegment.isBreak && delta > 0) {
         totalStudySeconds += delta;
         _dailyFocusSeconds[today] = (_dailyFocusSeconds[today] ?? 0) + delta;
+        if ((_dailyFocusSeconds[today] ?? 0) >= 60 &&
+            !_studyDayKeys.contains(today)) {
+          _studyDayKeys.add(today);
+          _lastActiveStudyDateKey = today;
+          _evaluateStreakBreak(canShowDialog: false);
+          unawaited(_evaluateJourneyProgression(allowModal: true, syncRemote: true));
+        }
         _checkSwordMilestone();
       }
       segmentRemainingSeconds = newRemSec;
@@ -2103,6 +2512,8 @@ class AppState extends ChangeNotifier {
 
           if (!currentSegment.isBreak) {
             _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
+            _studyDayKeys.add(today);
+            _lastActiveStudyDateKey = today;
             completedStudyBlocksTotal++;
             if (activeSegmentStartEpochMs > 0) {
               _recordFocusSession(
@@ -2130,6 +2541,11 @@ class AppState extends ChangeNotifier {
               _dailyCleanFocus[today] = false;
             }
             _checkSwordMilestone();
+            await _evaluateJourneyProgression(
+              allowModal: true,
+              syncRemote: true,
+            );
+            _evaluateStreakBreak(canShowDialog: false);
             _scheduleSwordReminder();
             unawaited(syncPendingSessions());
           }
@@ -2263,6 +2679,15 @@ class AppState extends ChangeNotifier {
     totalStudySeconds = 0;
     _lastCelebratedSwordLevel = 1;
     pendingSwordCelebration = null;
+    _studyDayKeys.clear();
+    _remoteJourneyStudyDays = 0;
+    _journeyLastMilestone = 0;
+    pendingJourneyPromotion = null;
+    _lastKnownStreak = 0;
+    _lastActiveStudyDateKey = '';
+    _lastStreakBrokenNotifiedKey = '';
+    pendingStreakBrokenDialog = false;
+    brokenStreakPreviousCount = 0;
     _dailyFocusSeconds.clear();
     _dailySessions.clear();
     _dailyCleanFocus.clear();
