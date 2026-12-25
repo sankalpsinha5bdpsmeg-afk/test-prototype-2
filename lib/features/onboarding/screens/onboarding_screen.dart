@@ -1042,7 +1042,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             const SizedBox(height: 12),
             Center(
               child: Text(
-                '$_dailyGoalHours${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
+                '$_dailyGoalHours ${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
                 style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w900,
