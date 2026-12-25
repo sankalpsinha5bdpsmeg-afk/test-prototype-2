@@ -1042,7 +1042,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             const SizedBox(height: 12),
             Center(
               child: Text(
-                '$_dailyGoalHours ${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
+                '$_dailyGoalHours${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
                 style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w900,
@@ -1151,7 +1151,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           children: [
             _heading(
               'Set up protection & tracking',
-              'Grant these once so screen time, break alerts, floating timer, and app locking work cleanly.',
+              'Grant these once so screen time, exact break alarms, floating timer, and app locking work cleanly.',
               muted,
             ),
             _permissionCard(
@@ -1185,11 +1185,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               icon: Icons.notifications_active_rounded,
               title: 'Notifications',
               subtitle:
-                  'Break start alerts, live timer bar & daily sword progress.',
+                  'Break start alerts, back-to-focus pings & daily sword progress.',
               granted: state.hasNotificationPermission,
               accent: accent,
               isDark: isDark,
               onGrant: state.requestNotificationAccess,
+            ),
+            _permissionCard(
+              icon: Icons.alarm_rounded,
+              title: 'Alarms & Reminders',
+              subtitle:
+                  'Fires exact break, back-to-focus & completion alerts while locked.',
+              granted: state.hasExactAlarmPermission,
+              accent: accent,
+              isDark: isDark,
+              onGrant: state.requestExactAlarmAccess,
             ),
             const SizedBox(height: 8),
             Container(
