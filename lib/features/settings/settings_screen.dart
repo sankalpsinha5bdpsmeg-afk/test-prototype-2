@@ -110,6 +110,7 @@ class SettingsScreen extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightBg,
       builder: (ctx) => SafeArea(
         child: Padding(
@@ -121,7 +122,7 @@ class SettingsScreen extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 6),
                 child: Text(
-                  'Pomodoro Level',
+                  'Focus Journey & Plan',
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
@@ -133,8 +134,8 @@ class SettingsScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(6, 4, 6, 14),
                 child: Text(
                   state.hasSessionInProgress
-                      ? 'Active session keeps its total time (${state.formatDurationCompact(state.totalSessionPlannedSeconds)}). Your new level starts next session.'
-                      : 'Sets focus and break lengths for your sessions.',
+                      ? 'Active session keeps its total time (${state.formatDurationCompact(state.totalSessionPlannedSeconds)}). ${state.journeyStudyDays} study days logged · choices save to your account.'
+                      : '${state.journeyStudyDays} study days logged · ${state.journeyProgressHeadline}. Missed days don’t reset progress, and any choice here is saved.',
                   style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
                 ),
               ),
@@ -158,12 +159,20 @@ class SettingsScreen extends StatelessWidget {
                       StudyPlanType.focusBuilder => const Color(0xFF34C759),
                       StudyPlanType.focusDeveloper => const Color(0xFF0A84FF),
                       StudyPlanType.focusAchiever => const Color(0xFFFF6B4A),
+                      StudyPlanType.commonGround => const Color(0xFFE0A43E),
                     };
                     final badgeIcon = switch (plan) {
                       StudyPlanType.focusBuilder => Icons.spa_rounded,
                       StudyPlanType.focusDeveloper => Icons.trending_up_rounded,
                       StudyPlanType.focusAchiever =>
                         Icons.local_fire_department_rounded,
+                      StudyPlanType.commonGround => Icons.emoji_events_rounded,
+                    };
+                    final milestoneLabel = switch (plan) {
+                      StudyPlanType.focusBuilder => 'Start',
+                      StudyPlanType.focusDeveloper => 'Day 14',
+                      StudyPlanType.focusAchiever => 'Day 35',
+                      StudyPlanType.commonGround => 'Day 60',
                     };
 
                     return Column(
@@ -179,7 +188,7 @@ class SettingsScreen extends StatelessWidget {
                                 SnackBar(
                                   content: Text(
                                     appliedNow
-                                        ? '${plan.displayName} active (${totalM}m total for ${state.selectedBlockCount}×).'
+                                        ? '${plan.displayName} active (${totalM}m total for ${state.selectedBlockCount}×) & saved.'
                                         : '${plan.displayName} saved — active session keeps its current total time.',
                                   ),
                                 ),
@@ -203,12 +212,39 @@ class SettingsScreen extends StatelessWidget {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        plan.displayName,
-                                        style: const TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              plan.displayName,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: badgeColor.withAlpha(32),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                            ),
+                                            child: Text(
+                                              milestoneLabel,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                color: badgeColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
@@ -493,6 +529,83 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _confirmDeleteAccount(BuildContext context, AppState state) {
+    bool deleting = false;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final neutralFg =
+        isDark ? const Color(0xFFB8C4CA) : const Color(0xFF4B5563);
+    const deleteRed = Color(0xFFE53935);
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text(
+            'Are You Sure You Want To Delete Your account',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          content: const Text(
+            'This permanently deletes your account data from this device and the database.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.of(ctx).pop(),
+              style: TextButton.styleFrom(
+                foregroundColor: neutralFg,
+              ),
+              child: const Text(
+                'No',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: deleteRed,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: deleting
+                  ? null
+                  : () async {
+                      setDialogState(() => deleting = true);
+                      final messenger = ScaffoldMessenger.maybeOf(context);
+                      final res = await state.deleteCurrentAccount();
+                      if (!context.mounted) return;
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const OnboardingScreen(
+                            isAlreadyAuthenticated: false,
+                          ),
+                        ),
+                        (_) => false,
+                      );
+                      final message = res.deletedFromAuth
+                          ? 'Your account and data have been deleted.'
+                          : (res.error != null
+                              ? 'Local account data deleted. Server note: ${res.error}'
+                              : 'Account data cleared from device and database.');
+                      messenger?.showSnackBar(SnackBar(content: Text(message)));
+                    },
+              child: deleting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Yes',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _confirmResetProgress(BuildContext context, AppState state) {
     showDialog<void>(
       context: context,
@@ -653,7 +766,7 @@ class SettingsScreen extends StatelessWidget {
               _IosNavRow(
                 icon: Icons.timer_rounded,
                 badgeColor: const Color(0xFFFF6B4A),
-                title: 'Pomodoro Level',
+                title: 'Focus Plan & Journey',
                 trailingText: state.studyPlan.displayName,
                 onTap: () => _showPomodoroLevelSheet(context, state),
               ),
@@ -676,8 +789,8 @@ class SettingsScreen extends StatelessWidget {
           ),
           _IosSectionFooter(
             state.hasSessionInProgress
-                ? 'Active session locked at ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} total. Changes apply when your next session starts.'
-                : 'Next session: ${state.nextSessionPlannedMinutes}m total (${state.currentStudyBlockMinutes}m focus / ${state.currentBreakBlockMinutes}m break). Breaks are excluded from focus stats.',
+                ? 'Active session locked at ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} total. Journey: ${state.journeyStudyDays} study days · ${state.journeyProgressHeadline}.'
+                : '${state.journeyStudyDays} study days logged · ${state.journeyProgressHeadline}. Missed days don’t reset your journey. Next session: ${state.nextSessionPlannedMinutes}m total (${state.currentStudyBlockMinutes}m focus / ${state.currentBreakBlockMinutes}m break).',
           ),
 
           const _IosSectionHeader('Appearance'),
@@ -906,6 +1019,37 @@ class SettingsScreen extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Material(
+            color: const Color(0xFFE53935).withAlpha(isDark ? 36 : 20),
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _confirmDeleteAccount(context, state),
+              child: const SizedBox(
+                height: 50,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.delete_forever_rounded,
+                      color: Color(0xFFE53935),
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Delete Account',
+                      style: TextStyle(
+                        color: Color(0xFFE53935),
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
