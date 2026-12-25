@@ -4,6 +4,7 @@ import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
 import 'package:riodart/models/study_models.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
+import 'package:riodart/widgets/ad_widgets.dart';
 import 'package:riodart/widgets/sword_emblem.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -86,7 +87,7 @@ class SettingsScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Log out of RioDart?'),
+        title: const Text('Log out of Riodart?'),
         content: const Text(
           'Your local data stays isolated to this account ID and won’t be visible to another account.',
         ),
@@ -126,19 +127,18 @@ class SettingsScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 140),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 148),
         children: [
           const Text(
             'Settings',
             style: TextStyle(
-              fontSize: 24,
+              fontSize: 26,
               fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
+              letterSpacing: -0.6,
             ),
           ),
           const SizedBox(height: 14),
 
-          // Profile Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -155,7 +155,7 @@ class SettingsScreen extends StatelessWidget {
                               ? state.account.displayName
                               : 'Scholar',
                           style: const TextStyle(
-                            fontSize: 16,
+                            fontSize: 16.5,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
@@ -176,9 +176,8 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Theme & Dynamic Launcher Icon
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -191,7 +190,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Follows your device mode by default. Home screen icon swaps automatically when leaving the app.',
+                    'Matches device theme by default. Home screen icon swaps when leaving Riodart.',
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                   const SizedBox(height: 12),
@@ -220,7 +219,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Privacy & Accountability
           Card(
             child: Column(
               children: [
@@ -244,7 +242,6 @@ class SettingsScreen extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.shield_outlined),
                   title: const Text(
@@ -265,7 +262,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Dashboard layout (No banner ad toggle — sponsored slot is permanent)
+          // Layout prefs (sponsored ads are permanent — no toggle to hide)
           Card(
             child: Column(
               children: [
@@ -278,7 +275,6 @@ class SettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                const Divider(height: 1),
                 SwitchListTile(
                   value: s.showWeeklyOverview,
                   onChanged: (v) =>
@@ -288,7 +284,6 @@ class SettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                const Divider(height: 1),
                 SwitchListTile(
                   value: s.showExtraInfo,
                   onChanged: (v) =>
@@ -298,13 +293,12 @@ class SettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                const Divider(height: 1),
                 SwitchListTile(
                   value: s.enableSystemOverlay,
                   onChanged: (v) =>
                       state.updateSettings(s.copyWith(enableSystemOverlay: v)),
                   title: const Text(
-                    'Floating System Timer Pill',
+                    'Floating System Timer Popup',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -313,7 +307,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Android Permissions & Sync
           Card(
             child: Column(
               children: [
@@ -327,7 +320,6 @@ class SettingsScreen extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: state.requestUsageAccess,
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.picture_in_picture_alt_rounded),
                   title: const Text('Display Over Other Apps'),
@@ -338,7 +330,6 @@ class SettingsScreen extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: state.requestOverlayAccess,
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.accessibility_new_rounded),
                   title: const Text('Accessibility Blocker'),
@@ -349,7 +340,6 @@ class SettingsScreen extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: state.requestAccessibilityAccess,
                 ),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.cloud_upload_outlined),
                   title: const Text('Sync Focus Sessions Now'),
@@ -379,7 +369,7 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(color: AppColors.coral),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           TextButton(
             onPressed: () async {
               await state.resetAllProgress();
@@ -394,6 +384,8 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(color: muted, fontSize: 12.5),
             ),
           ),
+          const SizedBox(height: 10),
+          const RiodartBannerAd(),
         ],
       ),
     );
