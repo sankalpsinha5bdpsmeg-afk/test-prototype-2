@@ -9,10 +9,12 @@ import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
 import 'package:riodart/widgets/riodart_logo.dart';
 
+typedef DraftJsonMap = Map<String, dynamic>;
+
 enum AuthMode { login, signUp, verifySignupOtp, forgotPassword, resetOtp }
 
 class PendingOnboardingDraft {
-  static const String _key = 'riodart_pending_onboarding_v1';
+  static const String _key = 'riodart_pending_onboarding_v2';
 
   final String displayName;
   final String heardFrom;
@@ -27,6 +29,7 @@ class PendingOnboardingDraft {
   final int dailyStudyHours;
   final int planIndex;
   final String parentEmail;
+  final List<String> blockedPackages;
 
   const PendingOnboardingDraft({
     required this.displayName,
@@ -42,9 +45,10 @@ class PendingOnboardingDraft {
     required this.dailyStudyHours,
     required this.planIndex,
     required this.parentEmail,
+    this.blockedPackages = const [],
   });
 
-  Map<String, dynamic> toMap() => {
+  DraftJsonMap toMap() => {
         'displayName': displayName,
         'heardFrom': heardFrom,
         'birthDob': birthDob,
@@ -58,9 +62,10 @@ class PendingOnboardingDraft {
         'dailyStudyHours': dailyStudyHours,
         'planIndex': planIndex,
         'parentEmail': parentEmail,
+        'blockedPackages': blockedPackages,
       };
 
-  factory PendingOnboardingDraft.fromMap(Map<String, dynamic> m) =>
+  factory PendingOnboardingDraft.fromMap(DraftJsonMap m) =>
       PendingOnboardingDraft(
         displayName: m['displayName'] as String? ?? '',
         heardFrom: m['heardFrom'] as String? ?? '',
@@ -75,8 +80,12 @@ class PendingOnboardingDraft {
                 [],
         phoneUsage: m['phoneUsage'] as String? ?? '',
         dailyStudyHours: (m['dailyStudyHours'] as num?)?.toInt() ?? 2,
-        planIndex: (m['planIndex'] as num?)?.toInt() ?? 2,
+        planIndex: (m['planIndex'] as num?)?.toInt() ?? 1,
         parentEmail: m['parentEmail'] as String? ?? '',
+        blockedPackages: (m['blockedPackages'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [],
       );
 
   static Future<void> save(PendingOnboardingDraft draft) async {
@@ -90,7 +99,7 @@ class PendingOnboardingDraft {
     if (raw == null) return null;
     try {
       return PendingOnboardingDraft.fromMap(
-        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        DraftJsonMap.from(jsonDecode(raw) as Map),
       );
     } catch (_) {
       return null;
@@ -121,6 +130,7 @@ class PendingOnboardingDraft {
       dailyStudyHours: draft.dailyStudyHours,
       plan: plan,
       parentEmail: draft.parentEmail,
+      initialBlockedPackages: draft.blockedPackages,
     );
     await clear();
     return true;
@@ -213,6 +223,7 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
         dailyStudyHours: d.dailyStudyHours,
         plan: plan,
         parentEmail: d.parentEmail,
+        initialBlockedPackages: d.blockedPackages,
       );
       await PendingOnboardingDraft.clear();
       if (!mounted) return;
@@ -312,7 +323,8 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
       case AuthMode.verifySignupOtp:
         final code = _codeCtrl.text.trim();
         if (code.isEmpty) {
-          setState(() => _error = 'Enter the verification code from your email.');
+          setState(
+              () => _error = 'Enter the verification code from your email.');
           return;
         }
         await _run(() async {
@@ -350,7 +362,8 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
           return;
         }
         if (!AuthService.isValidPassword(_newPassCtrl.text)) {
-          setState(() => _error = 'New password must be at least 8 characters.');
+          setState(
+              () => _error = 'New password must be at least 8 characters.');
           return;
         }
         await _run(() async {
@@ -427,14 +440,14 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
             children: [
               Row(
                 children: [
-                  const RiodartLogo(size: 38),
+                  const RiodartLogo(size: 36),
                   const SizedBox(width: 10),
                   Text(
-                    'RIODART',
+                    'Riodart',
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 22,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 2.2,
+                      letterSpacing: -0.4,
                       color: isDark
                           ? AppColors.darkTextPrimary
                           : AppColors.lightTextPrimary,
@@ -458,13 +471,13 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.amber.withAlpha(30),
+                    color: AppColors.amber.withAlpha(28),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.amber.withAlpha(110)),
                   ),
                   child: const Text(
                     'Warning: Build is missing SUPABASE_URL / SUPABASE_KEY dart-defines.',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    style:
+                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -594,7 +607,8 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                     const Expanded(child: Divider()),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('OR', style: TextStyle(color: muted, fontSize: 12)),
+                      child: Text('OR',
+                          style: TextStyle(color: muted, fontSize: 12)),
                     ),
                     const Expanded(child: Divider()),
                   ],
@@ -620,9 +634,10 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                           }),
                   child: Text(
                     _mode == AuthMode.login
-                        ? "New to RioDart? Create an account"
+                        ? 'New to Riodart? Create an account'
                         : 'Back to Log In',
-                    style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                    style:
+                        TextStyle(color: accent, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
