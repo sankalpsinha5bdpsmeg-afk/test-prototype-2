@@ -675,7 +675,6 @@ jobs:
                           }
                       }
 
-                      /// Called by Flutter when the app is open in foreground so alerts fire instantaneously with zero duplicates.
                       fun handleForegroundTransition(
                           ctx: Context,
                           runId: String,
@@ -723,7 +722,6 @@ jobs:
                           val lastFired = if (runId == storedRunId) prefs.getInt(KEY_LAST_FIRED_IDX, -1) else -1
                           val nowMs = System.currentTimeMillis()
 
-                          // Find the latest unfired event that is now due (tolerance 2s), avoiding notification spam after sleep/reboot
                           var dueEv: JSONObject? = null
                           var dueIdx = -1
                           var nextFutureEv: JSONObject? = null
@@ -756,7 +754,7 @@ jobs:
               }
           ''')
 
-          # Custom bounded NativeAdFactory
+          # Custom bounded NativeAdFactory (import/type auto-synced with pub cache below)
           write_kt("RiodartNativeAdFactory.kt", r'''
               package __PKG__
 
@@ -777,10 +775,10 @@ jobs:
               import com.google.android.gms.ads.nativead.MediaView
               import com.google.android.gms.ads.nativead.NativeAd
               import com.google.android.gms.ads.nativead.NativeAdView
-              import io.flutter.plugins.googlemobileads.GoogleMobileAdsPlugin
+              import io.flutter.plugins.googlemobileads.NativeAdFactory
 
               class RiodartNativeAdFactory(private val context: Context) :
-                  GoogleMobileAdsPlugin.NativeAdFactory {
+                  NativeAdFactory {
 
                   private fun dp(v: Int): Int =
                       (v * context.resources.displayMetrics.density).toInt()
@@ -794,7 +792,7 @@ jobs:
 
                   override fun createNativeAd(
                       nativeAd: NativeAd,
-                      customOptions: MutableMap<String, Any>?
+                      customOptions: Map<String, Any>?
                   ): NativeAdView {
                       val isDark = (customOptions?.get("isDark") as? Boolean) ?: true
                       val variant = (customOptions?.get("variant") as? String) ?: "medium"
@@ -2492,16 +2490,21 @@ jobs:
                   lm = re.search(r'google_mobile_ads:.*?version:\s*"([^"]+)"', f.read(), re.S)
               if lm:
                   locked_ver = lm.group(1)
-          gma_gradles = glob.glob(os.path.join(pub_cache, "hosted/pub.dev/google_mobile_ads-*/android/build.gradle*"))
-          candidates = [g for g in gma_gradles if f"google_mobile_ads-{locked_ver}/" in g] if locked_ver else []
-          gma_path = candidates[0] if candidates else (sorted(gma_gradles)[-1] if gma_gradles else "")
+
+          gma_roots = glob.glob(os.path.join(pub_cache, "hosted/pub.dev/google_mobile_ads-*"))
+          gma_root_matches = [r for r in gma_roots if os.path.basename(r) == f"google_mobile_ads-{locked_ver}"] if locked_ver else []
+          gma_root = gma_root_matches[0] if gma_root_matches else (sorted(gma_roots)[-1] if gma_roots else "")
+
+          # 1. Match play-services-ads version from google_mobile_ads plugin gradle
           ads_ver = ""
-          if gma_path and os.path.exists(gma_path):
-              with open(gma_path, "r") as f:
-                  m = re.search(r"com\.google\.android\.gms:play-services-ads:([0-9][0-9.]*)", f.read())
-              if m:
-                  ads_ver = m.group(1)
-                  print("Matched play-services-ads version:", ads_ver)
+          if gma_root:
+              gma_gradles = glob.glob(os.path.join(gma_root, "android/build.gradle*"))
+              if gma_gradles and os.path.exists(gma_gradles[0]):
+                  with open(gma_gradles[0], "r") as f:
+                      m = re.search(r"com\.google\.android\.gms:play-services-ads:([0-9][0-9.]*)", f.read())
+                  if m:
+                      ads_ver = m.group(1)
+                      print("Matched play-services-ads version:", ads_ver)
 
           if ads_ver:
               kts = "android/app/build.gradle.kts"
@@ -2528,6 +2531,83 @@ jobs:
                           g = g.rstrip() + f"\n\ndependencies {{\n{dep}\n}}\n"
                       with open(grv, "w") as f:
                           f.write(g)
+
+          # 2. Sync RiodartNativeAdFactory.kt with the exact NativeAdFactory interface in google_mobile_ads
+          factory_kt_path = "android/app/src/main/kotlin/com/darkvoyagerlabs/riodart/RiodartNativeAdFactory.kt"
+          if gma_root and os.path.exists(factory_kt_path):
+              print("Inspecting google_mobile_ads root:", gma_root)
+              nf_files = glob.glob(os.path.join(gma_root, "android/src/main/**/NativeAdFactory.*"), recursive=True)
+              plugin_files = glob.glob(os.path.join(gma_root, "android/src/main/**/GoogleMobileAdsPlugin.*"), recursive=True)
+              factory_import = None
+              factory_type = None
+              needs_mutable_map = False
+              if nf_files:
+                  with open(nf_files[0], "r") as nf:
+                      nf_src = nf.read()
+                  print("Found top-level NativeAdFactory:", nf_files[0])
+                  for line in nf_src.splitlines():
+                      if "createNativeAd" in line:
+                          print("  Signature:", line.strip())
+                  if nf_files[0].endswith(".kt") and "MutableMap" in nf_src:
+                      needs_mutable_map = True
+                  pm = re.search(r"^\s*package\s+([a-zA-Z0-9_.]+)", nf_src, re.M)
+                  if pm:
+                      factory_import = f"{pm.group(1)}.NativeAdFactory"
+                      factory_type = "NativeAdFactory"
+              elif plugin_files:
+                  with open(plugin_files[0], "r") as pf:
+                      pf_src = pf.read()
+                  if re.search(r"\binterface\s+NativeAdFactory\b", pf_src):
+                      pm = re.search(r"^\s*package\s+([a-zA-Z0-9_.]+)", pf_src, re.M)
+                      if pm:
+                          factory_import = f"{pm.group(1)}.GoogleMobileAdsPlugin"
+                          factory_type = "GoogleMobileAdsPlugin.NativeAdFactory"
+              if not factory_import:
+                  for src_f in glob.glob(os.path.join(gma_root, "android/src/main/**/*.*"), recursive=True):
+                      if not src_f.endswith((".java", ".kt")):
+                          continue
+                      with open(src_f, "r") as sf:
+                          stxt = sf.read()
+                      if re.search(r"\binterface\s+NativeAdFactory\b", stxt):
+                          pm = re.search(r"^\s*package\s+([a-zA-Z0-9_.]+)", stxt, re.M)
+                          if pm:
+                              cls_name = os.path.splitext(os.path.basename(src_f))[0]
+                              if cls_name == "NativeAdFactory":
+                                  factory_import = f"{pm.group(1)}.NativeAdFactory"
+                                  factory_type = "NativeAdFactory"
+                              else:
+                                  factory_import = f"{pm.group(1)}.{cls_name}"
+                                  factory_type = f"{cls_name}.NativeAdFactory"
+                              if src_f.endswith(".kt") and "MutableMap" in stxt:
+                                  needs_mutable_map = True
+                              print("Found NativeAdFactory interface in:", src_f)
+                              for line in stxt.splitlines():
+                                  if "createNativeAd" in line:
+                                      print("  Signature:", line.strip())
+                              break
+              if factory_import and factory_type:
+                  print(f"Syncing RiodartNativeAdFactory.kt -> import {factory_import}, implements {factory_type}")
+                  with open(factory_kt_path, "r") as fk:
+                      kt_src = fk.read()
+                  kt_src = re.sub(
+                      r"^import\s+io\.flutter\.plugins\.googlemobileads\.(?:GoogleMobileAdsPlugin|NativeAdFactory)\s*$",
+                      f"import {factory_import}",
+                      kt_src,
+                      flags=re.M,
+                  )
+                  kt_src = re.sub(
+                      r"(class\s+RiodartNativeAdFactory\([^)]*\)\s*:\s*)(?:[a-zA-Z0-9_.]+)",
+                      r"\1" + factory_type,
+                      kt_src,
+                      count=1,
+                  )
+                  if needs_mutable_map:
+                      kt_src = kt_src.replace(
+                          "customOptions: Map<String, Any>?",
+                          "customOptions: MutableMap<String, Any>?",
+                      )
+                  with open(factory_kt_path, "w") as fk:
+                      fk.write(kt_src)
           PYEOF
           BUILD_CMD="flutter build apk --release --dart-define=SUPABASE_URL=https://ctalzxvimtwftvvjgjcr.supabase.co --dart-define=SUPABASE_KEY=sb_publishable_0ImdX6-cKl8BbrD4XcbcwQ_PzfUvBgU"
           set -o pipefail
