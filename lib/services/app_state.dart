@@ -16,6 +16,7 @@ typedef StringIntMap = Map<String, int>;
 typedef StringBoolMap = Map<String, bool>;
 typedef StringList = List<String>;
 typedef FocusLedgerList = List<FocusSessionEntry>;
+typedef ForceExitLedgerList = List<ForceExitEntry>;
 typedef TaskList = List<StudyTask>;
 typedef LectureList = List<SavedLecture>;
 typedef SegmentList = List<PomodoroSegment>;
@@ -61,6 +62,50 @@ extension StudyPlanInfo on StudyPlanType {
   }
 
   int get baseBreakMinutes => this == StudyPlanType.focusAchiever ? 10 : 5;
+}
+
+class ForceExitEntry {
+  final String id;
+  final DateTime usedAtUtc;
+  final bool synced;
+
+  const ForceExitEntry({
+    required this.id,
+    required this.usedAtUtc,
+    this.synced = false,
+  });
+
+  ForceExitEntry copyWith({bool? synced}) => ForceExitEntry(
+        id: id,
+        usedAtUtc: usedAtUtc,
+        synced: synced ?? this.synced,
+      );
+
+  JsonMap toLocalMap() => {
+        'id': id,
+        'usedAtUtc': usedAtUtc.toUtc().toIso8601String(),
+        'synced': synced,
+      };
+
+  factory ForceExitEntry.fromLocalMap(JsonMap m) => ForceExitEntry(
+        id: m['id']?.toString() ?? '',
+        usedAtUtc:
+            DateTime.tryParse(m['usedAtUtc']?.toString() ?? '')?.toUtc() ??
+                DateTime.now().toUtc(),
+        synced: m['synced'] as bool? ?? false,
+      );
+}
+
+class ForceExitAttemptResult {
+  final bool allowed;
+  final int remaining;
+  final bool usedOffline;
+
+  const ForceExitAttemptResult({
+    required this.allowed,
+    required this.remaining,
+    this.usedOffline = false,
+  });
 }
 
 class PomodoroSegment {
@@ -110,12 +155,15 @@ class SavedLecture {
 }
 
 class AppState extends ChangeNotifier {
+  static const int maxForceExitsPerMonth = 4;
+
   final Completer<void> _initCompleter = Completer<void>();
   final BlockerPlatform _blocker = BlockerPlatform();
   StreamSubscription<AuthState>? _authSub;
   bool _disposed = false;
   bool _handlingSegmentTransition = false;
   bool _syncingSessions = false;
+  bool _syncingForceExits = false;
   String _activeUserId = '';
 
   Future<void> get initializedFuture => _initCompleter.future;
@@ -130,6 +178,12 @@ class AppState extends ChangeNotifier {
 
   String _k(String name) =>
       _activeUserId.isEmpty ? 'anon_$name' : 'u_${_activeUserId}_$name';
+
+  /// Months follow India Standard Time (UTC+5:30).
+  static String indiaMonthKey(DateTime dt) {
+    final ist = dt.toUtc().add(const Duration(hours: 5, minutes: 30));
+    return '${ist.year.toString().padLeft(4, '0')}-${ist.month.toString().padLeft(2, '0')}';
+  }
 
   // Appearance (defaults to system mode)
   AppThemePreference themePreference = AppThemePreference.system;
@@ -179,6 +233,38 @@ class AppState extends ChangeNotifier {
   final StringIntMap _weeklyDistractingMsHistory = {};
   final FocusLedgerList _sessionLedger = [];
 
+  // Sword celebration tracking
+  int _lastCelebratedSwordLevel = 0;
+  SwordRank? pendingSwordCelebration;
+
+  // Server-backed Force Exit tracking (4 per IST month, with offline queue)
+  int? _serverForceExitsLeft;
+  bool isForceExitLoading = false;
+  final ForceExitLedgerList _forceExitLedger = [];
+
+  int get localForceExitsThisMonth {
+    final curMonth = indiaMonthKey(DateTime.now().toUtc());
+    return _forceExitLedger
+        .where((e) => indiaMonthKey(e.usedAtUtc) == curMonth)
+        .length;
+  }
+
+  int get unsyncedForceExitsThisMonth {
+    final curMonth = indiaMonthKey(DateTime.now().toUtc());
+    return _forceExitLedger
+        .where((e) => !e.synced && indiaMonthKey(e.usedAtUtc) == curMonth)
+        .length;
+  }
+
+  int get forceExitsLeft {
+    final localCapLeft =
+        math.max(0, maxForceExitsPerMonth - localForceExitsThisMonth);
+    final server = _serverForceExitsLeft;
+    if (server == null) return localCapLeft;
+    final adjustedServer = math.max(0, server - unsyncedForceExitsThisMonth);
+    return math.min(localCapLeft, adjustedServer);
+  }
+
   // Leaderboard
   LeaderboardList leaderboard = [];
   bool isLeaderboardLoading = false;
@@ -188,6 +274,7 @@ class AppState extends ChangeNotifier {
   bool hasUsagePermission = false;
   bool hasOverlayPermission = false;
   bool hasAccessibilityPermission = false;
+  bool hasNotificationPermission = true;
   String lastForegroundPackage = '';
   bool isScreenTimeLoading = false;
   bool isLoadingApps = false;
@@ -196,7 +283,7 @@ class AppState extends ChangeNotifier {
 
   bool get canEditBlockedApps => !isTimerRunning;
 
-  // Continuous multi-block Pomodoro state (default 2x: Focus -> Break -> Focus)
+  // Continuous multi-block Pomodoro state
   TimerOverlayMode overlayMode = TimerOverlayMode.pill;
   bool isTimerRunning = false;
   SegmentList activeSegments = const [
@@ -212,7 +299,6 @@ class AppState extends ChangeNotifier {
   int _unsavedTicks = 0;
   Timer? _ticker;
 
-  /// True while a session is actively running or paused mid-session (locks total session time).
   bool get hasSessionInProgress {
     if (isTimerRunning) return true;
     if (currentSegmentIndex > 0) return true;
@@ -232,6 +318,29 @@ class AppState extends ChangeNotifier {
   final LectureList lectures = [];
 
   static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _weekdayNames = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+  static const _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
   String _dateKey(DateTime dt) =>
       '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
@@ -275,9 +384,68 @@ class AppState extends ChangeNotifier {
 
   Future<void> _pushBlockerConfig({required bool enabled}) async {
     try {
-      await _blocker.setBlockedPackages(StringList.from(selectedBlockedPackages));
+      await _blocker
+          .setBlockedPackages(StringList.from(selectedBlockedPackages));
       await _blocker.setBlockingEnabled(enabled);
     } catch (_) {}
+  }
+
+  void _checkSwordMilestone({bool seedOnly = false}) {
+    final eval = swordEvaluation;
+    final lv = eval.currentRank.level;
+    if (_lastCelebratedSwordLevel <= 0 || seedOnly) {
+      _lastCelebratedSwordLevel = lv;
+      return;
+    }
+    if (lv > _lastCelebratedSwordLevel) {
+      _lastCelebratedSwordLevel = lv;
+      pendingSwordCelebration = eval.currentRank;
+    }
+  }
+
+  void dismissSwordCelebration() {
+    if (pendingSwordCelebration == null) return;
+    pendingSwordCelebration = null;
+    _saveUserToDisk();
+    _safeNotify();
+  }
+
+  void _scheduleSwordReminder() {
+    final eval = swordEvaluation;
+    final next = eval.nextRank;
+    String title;
+    String body;
+    if (next == null) {
+      title = 'Eternal Rank Achieved';
+      body =
+          'You hold ${eval.currentRank.title}. Focus today to defend your #1 spot.';
+    } else if (next.level == 10) {
+      final et = eval.eternal;
+      final remH = math.max(0.0, EternalRequirements.targetHours - et.lifetimeHours);
+      final remW =
+          math.max(0, EternalRequirements.targetConsistentWeeks - et.consistentWeeks);
+      final remD = math.max(
+        0,
+        EternalRequirements.targetLowDistractionWeeks - et.lowDistractionWeeks,
+      );
+      title = '${next.name} Sword Progress';
+      body =
+          '${remH.toStringAsFixed(1)}h, $remW consistent wk(s), and $remD clean wk(s) left for ${next.title}.';
+    } else {
+      final remSec = math.max(
+        0,
+        ((next.requiredHours - eval.totalFocusHours) * 3600).round(),
+      );
+      title = '${formatDurationCompact(remSec)} from ${next.name}';
+      body =
+          'You hold ${eval.currentRank.name}. Focus ${formatDurationCompact(remSec)} more to unlock ${next.title}!';
+    }
+    unawaited(NativeBridge.scheduleDailySwordReminder(
+      title: title,
+      body: body,
+      hour: 19,
+      minute: 0,
+    ));
   }
 
   Future<void> _bootstrap() async {
@@ -341,6 +509,10 @@ class AppState extends ChangeNotifier {
     _remoteCompletedBlocks = 0;
     totalStudySeconds = 0;
     completedStudyBlocksTotal = 0;
+    _lastCelebratedSwordLevel = 0;
+    pendingSwordCelebration = null;
+    _serverForceExitsLeft = null;
+    _forceExitLedger.clear();
     selectedDayIndex = 6;
     settings = const DashboardSettings();
     _dailyFocusSeconds.clear();
@@ -392,6 +564,8 @@ class AppState extends ChangeNotifier {
       refreshPermissionsAndScreenTime(),
     ]);
     await refreshLeaderboard();
+    await loadForceExitsLeft();
+    _scheduleSwordReminder();
     _safeNotify();
   }
 
@@ -446,8 +620,131 @@ class AppState extends ChangeNotifier {
         _remoteFocusSeconds = stats.totalFocusSeconds;
         _remoteCompletedBlocks = stats.completedBlocks;
       }
+      _checkSwordMilestone(seedOnly: _lastCelebratedSwordLevel <= 0);
       await _saveUserToDisk();
     } catch (_) {}
+  }
+
+  Future<void> markExistingLoginReady() async {
+    hasCompletedOnboarding = true;
+    _checkSwordMilestone(seedOnly: _lastCelebratedSwordLevel <= 0);
+    await _saveUserToDisk();
+    _scheduleSwordReminder();
+    _safeNotify();
+  }
+
+  // ===== Force Exit (4 per IST month, server-enforced + offline queue) =====
+
+  Future<void> syncPendingForceExits() async {
+    if (_syncingForceExits ||
+        !AuthService.isInitialized ||
+        _activeUserId.isEmpty) return;
+    _syncingForceExits = true;
+    try {
+      final curMonth = indiaMonthKey(DateTime.now().toUtc());
+      // Drop entries older than 2 months only if already synced
+      _forceExitLedger.removeWhere(
+        (e) => e.synced && indiaMonthKey(e.usedAtUtc) != curMonth,
+      );
+
+      final pending = _forceExitLedger.where((e) => !e.synced).toList();
+      for (final entry in pending) {
+        try {
+          final res = await AuthService.useForceExit(
+            id: entry.id,
+            usedAtUtc: entry.usedAtUtc,
+          );
+          final idx = _forceExitLedger.indexWhere((e) => e.id == entry.id);
+          if (idx != -1) {
+            _forceExitLedger[idx] = _forceExitLedger[idx].copyWith(synced: true);
+          }
+          if (res == -1) {
+            _serverForceExitsLeft = 0;
+          } else {
+            _serverForceExitsLeft = res;
+          }
+        } catch (_) {
+          // Still offline — keep queued for next sync
+          break;
+        }
+      }
+      await _saveUserToDisk();
+    } finally {
+      _syncingForceExits = false;
+      _safeNotify();
+    }
+  }
+
+  Future<int> loadForceExitsLeft() async {
+    if (!AuthService.isInitialized || _activeUserId.isEmpty) {
+      return forceExitsLeft;
+    }
+    isForceExitLoading = true;
+    _safeNotify();
+    try {
+      await syncPendingForceExits();
+      final left = await AuthService.fetchForceExitsLeft();
+      _serverForceExitsLeft = left;
+      await _saveUserToDisk();
+    } catch (_) {
+      // Offline — keep last known server count + local ledger
+    } finally {
+      isForceExitLoading = false;
+      _safeNotify();
+    }
+    return forceExitsLeft;
+  }
+
+  /// Attempts to consume 1 monthly Force Exit (4 per IST month).
+  /// Calls `completeEmergencyStop()` ONLY if allowed (`result != -1` or offline under 4).
+  Future<ForceExitAttemptResult> attemptForceExit() async {
+    final nowUtc = DateTime.now().toUtc();
+    final newId = AuthService.generateUuidV4();
+
+    if (forceExitsLeft <= 0) {
+      return const ForceExitAttemptResult(allowed: false, remaining: 0);
+    }
+
+    if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
+      try {
+        await syncPendingForceExits();
+        final result = await AuthService.useForceExit(id: newId);
+        if (result == -1) {
+          _serverForceExitsLeft = 0;
+          await _saveUserToDisk();
+          _safeNotify();
+          return const ForceExitAttemptResult(allowed: false, remaining: 0);
+        }
+        _serverForceExitsLeft = result;
+        _forceExitLedger.add(
+          ForceExitEntry(id: newId, usedAtUtc: nowUtc, synced: true),
+        );
+        completeEmergencyStop();
+        await _saveUserToDisk();
+        return ForceExitAttemptResult(
+          allowed: true,
+          remaining: forceExitsLeft,
+          usedOffline: false,
+        );
+      } catch (_) {
+        // Offline fallback: enforce local IST monthly limit of 4 and queue for server sync
+      }
+    }
+
+    if (localForceExitsThisMonth >= maxForceExitsPerMonth) {
+      return const ForceExitAttemptResult(allowed: false, remaining: 0);
+    }
+
+    _forceExitLedger.add(
+      ForceExitEntry(id: newId, usedAtUtc: nowUtc, synced: false),
+    );
+    completeEmergencyStop();
+    await _saveUserToDisk();
+    return ForceExitAttemptResult(
+      allowed: true,
+      remaining: forceExitsLeft,
+      usedOffline: true,
+    );
   }
 
   /// Strictly excludes breaks, prevents overlap, <= 7 days old, no future end, 1..14400s
@@ -514,6 +811,9 @@ class AppState extends ChangeNotifier {
         _remoteFocusSeconds = stats.totalFocusSeconds;
         _remoteCompletedBlocks = stats.completedBlocks;
       }
+      _checkSwordMilestone();
+      _scheduleSwordReminder();
+      unawaited(syncPendingForceExits());
     } catch (_) {
     } finally {
       _syncingSessions = false;
@@ -544,8 +844,6 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// Updates the user's Pomodoro level anytime from Settings.
-  /// Returns true if applied immediately, or false if queued so an in-progress session keeps its total time.
   Future<bool> setStudyPlan(StudyPlanType plan) async {
     studyPlan = plan;
     final appliedNow = !hasSessionInProgress;
@@ -584,7 +882,7 @@ class AppState extends ChangeNotifier {
   Future<void> completeOnboarding({
     required String displayName,
     required String heardFrom,
-    required String birthDob,
+    String birthDob = '',
     required String currentClass,
     required String board,
     required StringList exams,
@@ -598,7 +896,8 @@ class AppState extends ChangeNotifier {
     StringList? initialBlockedPackages,
   }) async {
     final cleanName = displayName.trim();
-    final birthYear = parseBirthYearFromDob(birthDob);
+    final birthYear =
+        birthDob.trim().isNotEmpty ? parseBirthYearFromDob(birthDob) : 2008;
 
     hasCompletedOnboarding = true;
     onboardingHeardFrom = heardFrom;
@@ -625,6 +924,7 @@ class AppState extends ChangeNotifier {
     );
 
     _configureDefaultPomodoro(blockCount: selectedBlockCount);
+    _checkSwordMilestone(seedOnly: true);
     await _pushBlockerConfig(enabled: false);
     await _saveUserToDisk();
 
@@ -652,6 +952,7 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
       await refreshLeaderboard();
     }
+    _scheduleSwordReminder();
     _safeNotify();
   }
 
@@ -716,7 +1017,6 @@ class AppState extends ChangeNotifier {
   }
 
   int get currentStudyBlockMinutes => studyMinutesForPlan(studyPlan);
-
   int get currentBreakBlockMinutes => breakMinutesForPlan(studyPlan);
 
   int get nextSessionPlannedMinutes =>
@@ -810,7 +1110,6 @@ class AppState extends ChangeNotifier {
             .toSet(),
       );
 
-  /// Eternal Sword Requirement 2: distinct calendar weeks with consistent study activity
   int get consistentStudyWeeksCount {
     final weeks = <String>{};
     for (final k in {..._dailyFocusSeconds.keys, ..._dailySessions.keys}) {
@@ -822,7 +1121,6 @@ class AppState extends ChangeNotifier {
     return weeks.length;
   }
 
-  /// Eternal Sword Requirement 3: weeks with distracting-app usage strictly below 9 hours
   int get lowDistractionWeeksCount {
     if (_weeklyDistractingMsHistory.isEmpty) return 0;
     const limitMs = 9 * 3600 * 1000;
@@ -926,6 +1224,17 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  DayStudyStats get selectedDayStats =>
+      weeklyStats[selectedDayIndex.clamp(0, 6)];
+
+  String get selectedDayLabel {
+    final idx = selectedDayIndex.clamp(0, 6);
+    if (idx == 6) return 'Today';
+    if (idx == 5) return 'Yesterday';
+    final date = DateTime.now().subtract(Duration(days: 6 - idx));
+    return '${_weekdayNames[date.weekday - 1]}, ${_monthNames[date.month - 1]} ${date.day}';
+  }
+
   List<PerformancePoint> get performanceData {
     final now = DateTime.now();
     return List.generate(14, (i) {
@@ -1004,7 +1313,6 @@ class AppState extends ChangeNotifier {
     activeSegmentEndEpochMs = 0;
   }
 
-  /// Returns true if applied immediately, or false if queued so an active/paused session keeps its total time.
   Future<bool> selectPomodoroBlockCount(int count) async {
     final clamped = count.clamp(1, 3);
     selectedBlockCount = clamped;
@@ -1032,6 +1340,7 @@ class AppState extends ChangeNotifier {
   Future<void> refreshPermissionsAndScreenTime() async {
     hasUsagePermission = await NativeBridge.hasUsagePermission();
     hasOverlayPermission = await NativeBridge.hasOverlayPermission();
+    hasNotificationPermission = await NativeBridge.hasNotificationPermission();
 
     try {
       hasAccessibilityPermission = await _blocker.isAccessibilityEnabled();
@@ -1064,11 +1373,17 @@ class AppState extends ChangeNotifier {
       });
       isScreenTimeLoading = false;
     }
+    _checkSwordMilestone();
+    _scheduleSwordReminder();
     _safeNotify();
   }
 
   Future<void> requestUsageAccess() => NativeBridge.openUsageSettings();
   Future<void> requestOverlayAccess() => NativeBridge.openOverlaySettings();
+  Future<void> requestNotificationAccess() async {
+    hasNotificationPermission = await NativeBridge.requestNotificationPermission();
+    _safeNotify();
+  }
 
   Future<void> requestAccessibilityAccess() async {
     try {
@@ -1087,7 +1402,6 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  /// Strictly locked while any session (focus or break inside a session) is active!
   Future<bool> toggleBlockedPackage(String pkg) async {
     if (!canEditBlockedApps) return false;
     if (selectedBlockedPackages.contains(pkg)) {
@@ -1169,6 +1483,13 @@ class AppState extends ChangeNotifier {
             activeSegmentStartEpochMs = finishedEnd;
             activeSegmentEndEpochMs =
                 finishedEnd + currentSegment.totalSeconds * 1000;
+            if (currentSegment.isBreak && activeSegmentEndEpochMs > nowMs) {
+              unawaited(NativeBridge.showBreakNotification(
+                title: 'Break started · ${currentSegment.minutes}m',
+                body:
+                    'Nice focus block! Rest your eyes — next focus starts automatically.',
+              ));
+            }
           } else {
             _stopRunningInternals();
             _configureDefaultPomodoro();
@@ -1181,6 +1502,8 @@ class AppState extends ChangeNotifier {
         _startTickerLoop();
         _syncNativeTimerAndOverlay();
       }
+      _checkSwordMilestone();
+      _scheduleSwordReminder();
       await _saveUserToDisk();
       if (completedAny) unawaited(syncPendingSessions());
       _safeNotify();
@@ -1213,9 +1536,22 @@ class AppState extends ChangeNotifier {
       completedStudyBlocksTotal =
           prefs.getInt(_k('completedStudyBlocksTotal')) ?? 0;
       totalStudySeconds = prefs.getInt(_k('totalStudySeconds')) ?? 0;
+      _lastCelebratedSwordLevel =
+          prefs.getInt(_k('lastCelebratedSwordLevel')) ?? 0;
+      _serverForceExitsLeft = prefs.getInt(_k('serverForceExitsLeft'));
       selectedFocusMusic = prefs.getString(_k('selectedFocusMusic')) ??
           AppConstants.focusMusicTracks.first;
       focusAudioVolume = prefs.getDouble(_k('focusAudioVolume')) ?? 0.65;
+
+      final forceJson = prefs.getString(_k('forceExitLedger'));
+      if (forceJson != null) {
+        final list = jsonDecode(forceJson) as List<dynamic>;
+        _forceExitLedger
+          ..clear()
+          ..addAll(list.map(
+            (e) => ForceExitEntry.fromLocalMap(JsonMap.from(e as Map)),
+          ));
+      }
 
       final acctJson = prefs.getString(_k('userAccount'));
       if (acctJson != null) {
@@ -1229,7 +1565,6 @@ class AppState extends ChangeNotifier {
         );
       }
 
-      // Defaults strictly empty (0 selected) unless user picks apps!
       selectedBlockedPackages =
           prefs.getStringList(_k('selectedBlockedPackages_v2')) ?? [];
       await _pushBlockerConfig(enabled: false);
@@ -1324,6 +1659,10 @@ class AppState extends ChangeNotifier {
       activeSegmentEndEpochMs =
           prefs.getInt(_k('activeSegmentEndEpochMs')) ?? 0;
 
+      if (_lastCelebratedSwordLevel <= 0) {
+        _checkSwordMilestone(seedOnly: true);
+      }
+
       if (isTimerRunning) {
         await reconcileBackgroundTimer();
       }
@@ -1353,6 +1692,15 @@ class AppState extends ChangeNotifier {
       await prefs.setInt(
           _k('completedStudyBlocksTotal'), completedStudyBlocksTotal);
       await prefs.setInt(_k('totalStudySeconds'), totalStudySeconds);
+      await prefs.setInt(
+          _k('lastCelebratedSwordLevel'), _lastCelebratedSwordLevel);
+      if (_serverForceExitsLeft != null) {
+        await prefs.setInt(_k('serverForceExitsLeft'), _serverForceExitsLeft!);
+      }
+      await prefs.setString(
+        _k('forceExitLedger'),
+        jsonEncode(_forceExitLedger.map((e) => e.toLocalMap()).toList()),
+      );
       await prefs.setString(_k('selectedFocusMusic'), selectedFocusMusic);
       await prefs.setDouble(_k('focusAudioVolume'), focusAudioVolume);
       await prefs.setStringList(
@@ -1464,10 +1812,10 @@ class AppState extends ChangeNotifier {
       if (delta <= 0 && remMs > 0) return;
 
       final today = _todayKey();
-      // Break time is strictly EXCLUDED from focus time
       if (!currentSegment.isBreak && delta > 0) {
         totalStudySeconds += delta;
         _dailyFocusSeconds[today] = (_dailyFocusSeconds[today] ?? 0) + delta;
+        _checkSwordMilestone();
       }
       segmentRemainingSeconds = newRemSec;
 
@@ -1502,9 +1850,10 @@ class AppState extends ChangeNotifier {
             } else if (violated) {
               _dailyCleanFocus[today] = false;
             }
+            _checkSwordMilestone();
+            _scheduleSwordReminder();
             unawaited(syncPendingSessions());
           }
-          // Seamlessly advance Focus -> Break -> Focus across entire session!
           if (currentSegmentIndex + 1 < activeSegments.length) {
             currentSegmentIndex++;
             segmentRemainingSeconds = currentSegment.totalSeconds;
@@ -1512,6 +1861,13 @@ class AppState extends ChangeNotifier {
             activeSegmentEndEpochMs =
                 nowMs + currentSegment.totalSeconds * 1000;
             _syncNativeTimerAndOverlay();
+            if (currentSegment.isBreak) {
+              unawaited(NativeBridge.showBreakNotification(
+                title: 'Break started · ${currentSegment.minutes}m',
+                body:
+                    'Great work! Take a short breather — your next focus block starts automatically.',
+              ));
+            }
           } else {
             _stopRunningInternals();
             _configureDefaultPomodoro();
@@ -1553,7 +1909,8 @@ class AppState extends ChangeNotifier {
       return;
     }
 
-    await NativeBridge.requestNotificationPermission();
+    hasNotificationPermission =
+        await NativeBridge.requestNotificationPermission();
 
     if (overlayMode == TimerOverlayMode.hidden ||
         overlayMode == TimerOverlayMode.pill) {
@@ -1618,6 +1975,8 @@ class AppState extends ChangeNotifier {
     isFocusMusicPlaying = false;
     completedStudyBlocksTotal = 0;
     totalStudySeconds = 0;
+    _lastCelebratedSwordLevel = 1;
+    pendingSwordCelebration = null;
     _dailyFocusSeconds.clear();
     _dailySessions.clear();
     _dailyCleanFocus.clear();
@@ -1626,6 +1985,7 @@ class AppState extends ChangeNotifier {
     lectures.clear();
     _configureDefaultPomodoro();
     await _saveUserToDisk();
+    _scheduleSwordReminder();
     _safeNotify();
   }
 
@@ -1635,7 +1995,7 @@ class AppState extends ChangeNotifier {
   }
 
   void selectDay(int index) {
-    selectedDayIndex = index;
+    selectedDayIndex = index.clamp(0, 6);
     _safeNotify();
   }
 
