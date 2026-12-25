@@ -43,7 +43,7 @@ jobs:
             mv lib/main.dart.bak lib/main.dart
           fi
 
-      - name: Configure Manifest, Aliases, Native Bridge, Blocker Service & SVG Icons
+      - name: Configure Manifest, Aliases, Native Bridge, Audio Engine, Progress Notif & SVG Icons
         run: |
           python3 - << 'PYEOF'
           import glob
@@ -53,7 +53,7 @@ jobs:
           import subprocess
           from PIL import Image, ImageDraw
 
-          # 1. Clean AndroidManifest.xml with Supabase deep link + Option 1 activity-alias swap
+          # 1. AndroidManifest.xml (Rebranded Riodart + Supabase deep link + activity-alias)
           manifest_xml = r'''<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
@@ -81,7 +81,7 @@ jobs:
               </queries>
 
               <application
-                  android:label="RioDart"
+                  android:label="Riodart"
                   android:name="${applicationName}"
                   android:allowBackup="false"
                   android:icon="@mipmap/ic_launcher_dark"
@@ -119,7 +119,7 @@ jobs:
                       android:targetActivity=".MainActivity"
                       android:enabled="true"
                       android:exported="true"
-                      android:label="RioDart"
+                      android:label="Riodart"
                       android:icon="@mipmap/ic_launcher_dark"
                       android:roundIcon="@mipmap/ic_launcher_dark_round">
                       <intent-filter>
@@ -133,7 +133,7 @@ jobs:
                       android:targetActivity=".MainActivity"
                       android:enabled="false"
                       android:exported="true"
-                      android:label="RioDart"
+                      android:label="Riodart"
                       android:icon="@mipmap/ic_launcher_light"
                       android:roundIcon="@mipmap/ic_launcher_light_round">
                       <intent-filter>
@@ -159,7 +159,7 @@ jobs:
                       android:foregroundServiceType="specialUse">
                       <property
                           android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                          android:value="Active study session countdown notification"/>
+                          android:value="Active study session countdown notification with progress"/>
                   </service>
 
                   <service
@@ -171,7 +171,7 @@ jobs:
                       android:name=".RiodartBlockerService"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                       android:exported="false"
-                      android:label="RioDart App Blocker">
+                      android:label="Riodart App Blocker">
                       <intent-filter>
                           <action android:name="android.accessibilityservice.AccessibilityService"/>
                       </intent-filter>
@@ -207,16 +207,16 @@ jobs:
           os.makedirs(os.path.dirname(strings_path), exist_ok=True)
           desc_line = (
               '    <string name="blocker_accessibility_desc">'
-              'Detects and blocks selected distracting apps while a RioDart focus session is active.'
+              'Detects and blocks selected distracting apps while a Riodart focus session is active.'
               '</string>\n'
           )
           if os.path.exists(strings_path):
               with open(strings_path, "r") as f:
                   sc = f.read()
-              if "blocker_accessibility_desc" not in sc:
-                  sc = sc.replace("</resources>", desc_line + "</resources>", 1)
-                  with open(strings_path, "w") as f:
-                      f.write(sc)
+              sc = re.sub(r'<string name="blocker_accessibility_desc">.*?</string>\s*', '', sc, flags=re.S)
+              sc = sc.replace("</resources>", desc_line + "</resources>", 1)
+              with open(strings_path, "w") as f:
+                  f.write(sc)
           else:
               with open(strings_path, "w") as f:
                   f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' + desc_line + '</resources>\n')
@@ -238,7 +238,7 @@ jobs:
               with open(gradle_kts, "w") as f:
                   f.write(g)
 
-          # 4. Native Kotlin Bridge (flat types to prevent copy-paste generic breakage)
+          # 4. Native Kotlin Bridge
           main_matches = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True)
           if main_matches:
               main_kt = main_matches[0]
@@ -255,6 +255,162 @@ jobs:
                   with open(os.path.join(kt_dir, filename), "w") as out_f:
                       out_f.write(txt)
 
+              write_kt("RiodartAudioEngine.kt", r'''
+                  package __PKG__
+
+                  import android.media.AudioAttributes
+                  import android.media.AudioFormat
+                  import android.media.AudioTrack
+                  import kotlin.concurrent.thread
+                  import kotlin.math.PI
+                  import kotlin.math.sin
+                  import kotlin.random.Random
+
+                  object RiodartAudioEngine {
+                      @Volatile private var running = false
+                      @Volatile private var volume = 0.65f
+                      private var audioThread: Thread? = null
+                      private var currentTrack = ""
+
+                      fun setVolume(v: Float) {
+                          volume = v.coerceIn(0f, 1f)
+                      }
+
+                      @Synchronized
+                      fun play(track: String, vol: Float) {
+                          volume = vol.coerceIn(0f, 1f)
+                          if (track.isEmpty() || track.equals("Silent Mode", ignoreCase = true)) {
+                              stop()
+                              return
+                          }
+                          if (running && currentTrack == track) return
+                          stop()
+                          currentTrack = track
+                          running = true
+
+                          val sampleRate = 22050
+                          val framesPerChunk = 1024
+                          val minBuf = AudioTrack.getMinBufferSize(
+                              sampleRate,
+                              AudioFormat.CHANNEL_OUT_STEREO,
+                              AudioFormat.ENCODING_PCM_16BIT
+                          ).coerceAtLeast(framesPerChunk * 4)
+
+                          audioThread = thread(isDaemon = true, name = "RiodartAudio") {
+                              var at: AudioTrack? = null
+                              try {
+                                  at = AudioTrack.Builder()
+                                      .setAudioAttributes(
+                                          AudioAttributes.Builder()
+                                              .setUsage(AudioAttributes.USAGE_MEDIA)
+                                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                              .build()
+                                      )
+                                      .setAudioFormat(
+                                          AudioFormat.Builder()
+                                              .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                              .setSampleRate(sampleRate)
+                                              .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                              .build()
+                                      )
+                                      .setTransferMode(AudioTrack.MODE_STREAM)
+                                      .setBufferSizeInBytes(minBuf)
+                                      .build()
+                                  at.play()
+
+                                  val buf = ShortArray(framesPerChunk * 2)
+                                  val rng = Random.Default
+                                  var brownL = 0.0
+                                  var brownR = 0.0
+                                  var b0 = 0.0; var b1 = 0.0; var b2 = 0.0
+                                  var b3 = 0.0; var b4 = 0.0; var b5 = 0.0; var b6 = 0.0
+                                  var phaseL = 0.0
+                                  var phaseR = 0.0
+                                  var lfo = 0.0
+                                  val isBrown = track.contains("Brown", true) || track.contains("Library", true)
+                                  val isPink = track.contains("Pink", true)
+                                  val isAlpha = track.contains("Alpha", true)
+                                  val isBeta = track.contains("Beta", true)
+                                  val isRain = track.contains("Rain", true)
+                                  val isForest = track.contains("Forest", true)
+
+                                  while (running) {
+                                      val gain = volume.toDouble()
+                                      for (i in 0 until framesPerChunk) {
+                                          var l = 0.0
+                                          var r = 0.0
+                                          if (isAlpha || isBeta) {
+                                              val baseFreq = 200.0
+                                              val beat = if (isAlpha) 10.0 else 18.0
+                                              phaseL += 2.0 * PI * baseFreq / sampleRate
+                                              phaseR += 2.0 * PI * (baseFreq + beat) / sampleRate
+                                              val softBed = (rng.nextDouble() * 2.0 - 1.0) * 0.015
+                                              l = sin(phaseL) * 0.34 + softBed
+                                              r = sin(phaseR) * 0.34 + softBed
+                                              if (phaseL > 2.0 * PI) phaseL -= 2.0 * PI
+                                              if (phaseR > 2.0 * PI) phaseR -= 2.0 * PI
+                                          } else if (isPink || isRain) {
+                                              val w = rng.nextDouble() * 2.0 - 1.0
+                                              b0 = 0.99886 * b0 + w * 0.0555179
+                                              b1 = 0.99332 * b1 + w * 0.0750759
+                                              b2 = 0.96900 * b2 + w * 0.1538520
+                                              b3 = 0.86650 * b3 + w * 0.3104856
+                                              b4 = 0.55000 * b4 + w * 0.5329522
+                                              b5 = -0.7616 * b5 - w * 0.0168980
+                                              val p = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.09
+                                              b6 = w * 0.115926
+                                              if (isRain) {
+                                                  lfo += 2.0 * PI * 0.18 / sampleRate
+                                                  val env = 0.78 + 0.22 * sin(lfo)
+                                                  val drop = if (rng.nextDouble() > 0.9992) (rng.nextDouble() * 0.45) else 0.0
+                                                  l = (p * env + drop)
+                                                  r = (p * (1.0 - 0.12 * sin(lfo)) + drop * 0.7)
+                                              } else {
+                                                  l = p
+                                                  r = p * 0.96 + (rng.nextDouble() * 2.0 - 1.0) * 0.008
+                                              }
+                                          } else if (isBrown || isForest) {
+                                              val wL = rng.nextDouble() * 2.0 - 1.0
+                                              val wR = rng.nextDouble() * 2.0 - 1.0
+                                              brownL = ((brownL + 0.03 * wL) / 1.03).coerceIn(-1.0, 1.0)
+                                              brownR = ((brownR + 0.03 * wR) / 1.03).coerceIn(-1.0, 1.0)
+                                              val mult = if (track.contains("Library", true)) 1.35 else 2.2
+                                              if (isForest) {
+                                                  lfo += 2.0 * PI * 0.08 / sampleRate
+                                                  val breeze = 0.55 + 0.45 * sin(lfo)
+                                                  l = brownL * 2.0 * breeze
+                                                  r = brownR * 2.0 * (0.75 + 0.25 * sin(lfo + 1.2))
+                                              } else {
+                                                  l = brownL * mult
+                                                  r = brownR * mult
+                                              }
+                                          }
+
+                                          val sL = (l * gain * 18000.0).toInt().coerceIn(-32767, 32767).toShort()
+                                          val sR = (r * gain * 18000.0).toInt().coerceIn(-32767, 32767).toShort()
+                                          buf[i * 2] = sL
+                                          buf[i * 2 + 1] = sR
+                                      }
+                                      if (running) at.write(buf, 0, buf.size)
+                                  }
+                              } catch (_: Exception) {
+                              } finally {
+                                  try { at?.stop() } catch (_: Exception) {}
+                                  try { at?.release() } catch (_: Exception) {}
+                              }
+                          }
+                      }
+
+                      @Synchronized
+                      fun stop() {
+                          running = false
+                          currentTrack = ""
+                          try { audioThread?.join(250L) } catch (_: Exception) {}
+                          audioThread = null
+                      }
+                  }
+              ''')
+
               write_kt("RiodartTimerService.kt", r'''
                   package __PKG__
 
@@ -266,7 +422,10 @@ jobs:
                   import android.content.Intent
                   import android.content.pm.ServiceInfo
                   import android.os.Build
+                  import android.os.Handler
                   import android.os.IBinder
+                  import android.os.Looper
+                  import java.util.Locale
 
                   class RiodartTimerService : Service() {
                       companion object {
@@ -276,22 +435,71 @@ jobs:
                           const val ACTION_STOP = "riodart.timer.STOP"
                       }
 
+                      private val handler = Handler(Looper.getMainLooper())
+                      private var endEpochMs: Long = 0L
+                      private var segTotalSec: Int = 1500
+                      private var sessionTotalSec: Int = 1500
+                      private var sessionElapsedBeforeSec: Int = 0
+                      private var label: String = "Deep Focus"
+                      private var isBreak: Boolean = false
+                      private var isForegroundStarted: Boolean = false
+
+                      private val tickRunnable = object : Runnable {
+                          override fun run() {
+                              if (endEpochMs <= 0L) return
+                              pushNotification()
+                              if (System.currentTimeMillis() < endEpochMs) {
+                                  handler.postDelayed(this, 1000L)
+                              }
+                          }
+                      }
+
                       override fun onBind(intent: Intent?): IBinder? = null
 
                       override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                           if (intent?.action == ACTION_STOP) {
+                              handler.removeCallbacks(tickRunnable)
+                              endEpochMs = 0L
+                              isForegroundStarted = false
                               stopForegroundCompat()
                               stopSelf()
                               return START_NOT_STICKY
                           }
-                          val endEpochMs = intent?.getLongExtra("endEpochMs", 0L) ?: 0L
-                          val label = intent?.getStringExtra("label") ?: "Focus Session"
-                          val isBreak = intent?.getBooleanExtra("isBreak", false) ?: false
+                          endEpochMs = intent?.getLongExtra("endEpochMs", 0L) ?: 0L
+                          label = intent?.getStringExtra("label") ?: "Deep Focus"
+                          isBreak = intent?.getBooleanExtra("isBreak", false) ?: false
+                          segTotalSec = (intent?.getIntExtra("segTotalSec", 1500) ?: 1500).coerceAtLeast(1)
+                          sessionTotalSec = (intent?.getIntExtra("sessionTotalSec", segTotalSec) ?: segTotalSec).coerceAtLeast(1)
+                          sessionElapsedBeforeSec = (intent?.getIntExtra("sessionElapsedBeforeSec", 0) ?: 0).coerceAtLeast(0)
+
                           if (endEpochMs <= 0L) {
                               stopSelf()
                               return START_NOT_STICKY
                           }
                           ensureChannel()
+                          pushNotification()
+                          handler.removeCallbacks(tickRunnable)
+                          handler.postDelayed(tickRunnable, 1000L)
+                          return START_REDELIVER_INTENT
+                      }
+
+                      private fun pushNotification() {
+                          val nowMs = System.currentTimeMillis()
+                          val remSec = ((endEpochMs - nowMs) / 1000L).coerceAtLeast(0L).toInt()
+                          val elapsedInSeg = (segTotalSec - remSec).coerceIn(0, segTotalSec)
+                          val overallElapsed = (sessionElapsedBeforeSec + elapsedInSeg).coerceIn(0, sessionTotalSec)
+                          val progress = ((overallElapsed * 1000L) / sessionTotalSec).toInt().coerceIn(0, 1000)
+                          val pct = progress / 10
+
+                          val m = remSec / 60
+                          val s = remSec % 60
+                          val remText = String.format(Locale.US, "%02d:%02d", m, s)
+                          val statusText = if (isBreak) {
+                              "$remText break left · $pct% of total session"
+                          } else {
+                              "$remText left · $pct% of total session"
+                          }
+
                           val launchIntent = Intent(this, MainActivity::class.java).apply {
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                           }
@@ -306,26 +514,27 @@ jobs:
                               @Suppress("DEPRECATION") Notification.Builder(this)
                           }
                           builder.setContentTitle(label)
-                              .setContentText(if (isBreak) "Break timer running" else "Deep focus session active")
+                              .setContentText(statusText)
                               .setSmallIcon(smallIcon)
                               .setOngoing(true)
                               .setOnlyAlertOnce(true)
                               .setContentIntent(contentIntent)
-                              .setWhen(endEpochMs)
-                              .setShowWhen(true)
-                              .setUsesChronometer(true)
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                              builder.setChronometerCountDown(true)
-                          }
+                              .setProgress(1000, progress, false)
+
                           val notif = builder.build()
                           try {
-                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                  startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                              if (!isForegroundStarted) {
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                      startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                                  } else {
+                                      startForeground(NOTIF_ID, notif)
+                                  }
+                                  isForegroundStarted = true
                               } else {
-                                  startForeground(NOTIF_ID, notif)
+                                  val nm = getSystemService(NotificationManager::class.java)
+                                  nm.notify(NOTIF_ID, notif)
                               }
                           } catch (_: Exception) {}
-                          return START_REDELIVER_INTENT
                       }
 
                       private fun stopForegroundCompat() {
@@ -342,11 +551,16 @@ jobs:
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                               val nm = getSystemService(NotificationManager::class.java)
                               if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                                  val ch = NotificationChannel(CHANNEL_ID, "RioDart Focus Timer", NotificationManager.IMPORTANCE_LOW)
+                                  val ch = NotificationChannel(CHANNEL_ID, "Riodart Focus Timer", NotificationManager.IMPORTANCE_LOW)
                                   ch.setShowBadge(false)
                                   nm.createNotificationChannel(ch)
                               }
                           }
+                      }
+
+                      override fun onDestroy() {
+                          handler.removeCallbacks(tickRunnable)
+                          super.onDestroy()
                       }
                   }
               ''')
@@ -369,6 +583,8 @@ jobs:
                   import android.view.Gravity
                   import android.view.MotionEvent
                   import android.view.WindowManager
+                  import android.widget.LinearLayout
+                  import android.widget.ProgressBar
                   import android.widget.TextView
                   import java.util.Locale
                   import kotlin.math.abs
@@ -380,13 +596,18 @@ jobs:
                       }
 
                       private var wm: WindowManager? = null
-                      private var pillView: TextView? = null
+                      private var containerView: LinearLayout? = null
+                      private var pillText: TextView? = null
+                      private var barView: ProgressBar? = null
                       private var endEpochMs: Long = 0L
+                      private var segTotalSec: Int = 1500
+                      private var sessionTotalSec: Int = 1500
+                      private var sessionElapsedBeforeSec: Int = 0
                       private var isBreak: Boolean = false
                       private val handler = Handler(Looper.getMainLooper())
                       private val tickRunnable = object : Runnable {
                           override fun run() {
-                              updateText()
+                              updateUI()
                               handler.postDelayed(this, 1000L)
                           }
                       }
@@ -405,9 +626,12 @@ jobs:
                           }
                           endEpochMs = intent?.getLongExtra("endEpochMs", 0L) ?: 0L
                           isBreak = intent?.getBooleanExtra("isBreak", false) ?: false
+                          segTotalSec = (intent?.getIntExtra("segTotalSec", 1500) ?: 1500).coerceAtLeast(1)
+                          sessionTotalSec = (intent?.getIntExtra("sessionTotalSec", segTotalSec) ?: segTotalSec).coerceAtLeast(1)
+                          sessionElapsedBeforeSec = (intent?.getIntExtra("sessionElapsedBeforeSec", 0) ?: 0).coerceAtLeast(0)
                           ensureOverlay()
                           applyStyle()
-                          updateText()
+                          updateUI()
                           handler.removeCallbacks(tickRunnable)
                           handler.postDelayed(tickRunnable, 1000L)
                           return START_NOT_STICKY
@@ -416,26 +640,39 @@ jobs:
                       private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
                       private fun applyStyle() {
-                          val strokeColor = if (isBreak) Color.parseColor("#E45740") else Color.parseColor("#BFE8D1")
+                          val fgColor = if (isBreak) Color.parseColor("#E45740") else Color.parseColor("#BFE8D1")
                           val bg = GradientDrawable().apply {
                               shape = GradientDrawable.RECTANGLE
-                              cornerRadius = dp(999).toFloat()
-                              setColor(Color.parseColor("#F00C161D"))
-                              setStroke(dp(1), strokeColor)
+                              cornerRadius = dp(18).toFloat()
+                              setColor(Color.parseColor("#EC0C161D"))
                           }
-                          pillView?.background = bg
-                          pillView?.setTextColor(strokeColor)
+                          containerView?.background = bg
+                          pillText?.setTextColor(fgColor)
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                              barView?.progressTintList = android.content.res.ColorStateList.valueOf(fgColor)
+                              barView?.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
+                          }
                       }
 
                       private fun ensureOverlay() {
-                          if (pillView != null) return
+                          if (containerView != null) return
                           wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                          val tv = TextView(this).apply {
-                              setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                              typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                              setPadding(dp(14), dp(8), dp(14), dp(8))
+                          val wrap = LinearLayout(this).apply {
+                              orientation = LinearLayout.VERTICAL
+                              setPadding(dp(12), dp(8), dp(12), dp(8))
                               elevation = dp(10).toFloat()
                           }
+                          val tv = TextView(this).apply {
+                              setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                              typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                          }
+                          val pb = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                              max = 1000
+                              progress = 0
+                          }
+                          wrap.addView(tv)
+                          wrap.addView(pb, LinearLayout.LayoutParams(dp(92), dp(4)).apply { topMargin = dp(4) })
+
                           val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                               WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                           } else {
@@ -449,28 +686,23 @@ jobs:
                               PixelFormat.TRANSLUCENT
                           ).apply {
                               gravity = Gravity.TOP or Gravity.END
-                              x = dp(16)
-                              y = dp(140)
+                              x = dp(14)
+                              y = dp(130)
                           }
-                          var initX = 0
-                          var initY = 0
-                          var touchX = 0f
-                          var touchY = 0f
-                          var moved = false
-                          tv.setOnTouchListener { _, ev ->
+                          var initX = 0; var initY = 0; var touchX = 0f; var touchY = 0f; var moved = false
+                          wrap.setOnTouchListener { _, ev ->
                               when (ev.action) {
                                   MotionEvent.ACTION_DOWN -> {
                                       initX = lp.x; initY = lp.y
                                       touchX = ev.rawX; touchY = ev.rawY
-                                      moved = false
-                                      true
+                                      moved = false; true
                                   }
                                   MotionEvent.ACTION_MOVE -> {
                                       val dx = (touchX - ev.rawX).toInt()
                                       val dy = (ev.rawY - touchY).toInt()
                                       if (abs(dx) > 8 || abs(dy) > 8) moved = true
                                       lp.x = initX + dx; lp.y = initY + dy
-                                      try { wm?.updateViewLayout(tv, lp) } catch (_: Exception) {}
+                                      try { wm?.updateViewLayout(wrap, lp) } catch (_: Exception) {}
                                       true
                                   }
                                   MotionEvent.ACTION_UP -> {
@@ -486,29 +718,37 @@ jobs:
                               }
                           }
                           try {
-                              wm?.addView(tv, lp)
-                              pillView = tv
+                              wm?.addView(wrap, lp)
+                              containerView = wrap
+                              pillText = tv
+                              barView = pb
                           } catch (_: Exception) {}
                       }
 
-                      private fun updateText() {
-                          val remSec = ((endEpochMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
-                          val h = remSec / 3600L
-                          val m = (remSec % 3600L) / 60L
-                          val s = remSec % 60L
+                      private fun updateUI() {
+                          val remSec = ((endEpochMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L).toInt()
+                          val elapsedInSeg = (segTotalSec - remSec).coerceIn(0, segTotalSec)
+                          val overallElapsed = (sessionElapsedBeforeSec + elapsedInSeg).coerceIn(0, sessionTotalSec)
+                          val prog = ((overallElapsed * 1000L) / sessionTotalSec).toInt().coerceIn(0, 1000)
+                          val h = remSec / 3600
+                          val m = (remSec % 3600) / 60
+                          val s = remSec % 60
                           val prefix = if (isBreak) "BRK " else "FOC "
-                          pillView?.text = if (h > 0) {
+                          pillText?.text = if (h > 0) {
                               prefix + String.format(Locale.US, "%d:%02d:%02d", h, m, s)
                           } else {
                               prefix + String.format(Locale.US, "%02d:%02d", m, s)
                           }
+                          barView?.progress = prog
                       }
 
                       private fun removeOverlay() {
                           handler.removeCallbacks(tickRunnable)
-                          val v = pillView ?: return
+                          val v = containerView ?: return
                           try { wm?.removeView(v) } catch (_: Exception) {}
-                          pillView = null
+                          containerView = null
+                          pillText = null
+                          barView = null
                       }
 
                       override fun onDestroy() {
@@ -618,7 +858,7 @@ jobs:
                           performGlobalAction(GLOBAL_ACTION_HOME)
                           mainHandler.post {
                               try {
-                                  Toast.makeText(applicationContext, "Blocked by RioDart — stay focused!", Toast.LENGTH_SHORT).show()
+                                  Toast.makeText(applicationContext, "Blocked by Riodart — stay focused!", Toast.LENGTH_SHORT).show()
                               } catch (_: Exception) {}
                           }
                           mainHandler.postDelayed({
@@ -721,6 +961,21 @@ jobs:
                                               result.success(true)
                                           }
                                       }
+                                      "playFocusAudio" -> {
+                                          val track = call.argument<String>("track") ?: "Silent Mode"
+                                          val vol = (call.argument<Number>("volume")?.toFloat() ?: 0.65f)
+                                          RiodartAudioEngine.play(track, vol)
+                                          result.success(true)
+                                      }
+                                      "stopFocusAudio" -> {
+                                          RiodartAudioEngine.stop()
+                                          result.success(true)
+                                      }
+                                      "setFocusAudioVolume" -> {
+                                          val vol = (call.argument<Number>("volume")?.toFloat() ?: 0.65f)
+                                          RiodartAudioEngine.setVolume(vol)
+                                          result.success(true)
+                                      }
                                       "setLauncherIconTheme" -> {
                                           val mode = call.argument<String>("mode") ?: "system"
                                           getSharedPreferences(iconPrefsName, Context.MODE_PRIVATE)
@@ -744,9 +999,12 @@ jobs:
                                       "getInstalledApps" -> result.success(queryInstalledApps())
                                       "startTimerService" -> {
                                           val endEpochMs = call.argument<Number>("endEpochMs")?.toLong() ?: 0L
-                                          val label = call.argument<String>("label") ?: "Focus Session"
+                                          val label = call.argument<String>("label") ?: "Deep Focus"
                                           val isBreak = call.argument<Boolean>("isBreak") ?: false
-                                          startTimerServiceCompat(endEpochMs, label, isBreak)
+                                          val segTotalSec = call.argument<Number>("segTotalSec")?.toInt() ?: 1500
+                                          val sessionTotalSec = call.argument<Number>("sessionTotalSec")?.toInt() ?: segTotalSec
+                                          val sessionElapsedBeforeSec = call.argument<Number>("sessionElapsedBeforeSec")?.toInt() ?: 0
+                                          startTimerServiceCompat(endEpochMs, label, isBreak, segTotalSec, sessionTotalSec, sessionElapsedBeforeSec)
                                           result.success(true)
                                       }
                                       "stopTimerService" -> {
@@ -758,10 +1016,16 @@ jobs:
                                           if (hasOverlayPermission()) {
                                               val endEpochMs = call.argument<Number>("endEpochMs")?.toLong() ?: 0L
                                               val isBreak = call.argument<Boolean>("isBreak") ?: false
+                                              val segTotalSec = call.argument<Number>("segTotalSec")?.toInt() ?: 1500
+                                              val sessionTotalSec = call.argument<Number>("sessionTotalSec")?.toInt() ?: segTotalSec
+                                              val sessionElapsedBeforeSec = call.argument<Number>("sessionElapsedBeforeSec")?.toInt() ?: 0
                                               val i = Intent(this, RiodartOverlayService::class.java).apply {
                                                   action = RiodartOverlayService.ACTION_SHOW
                                                   putExtra("endEpochMs", endEpochMs)
                                                   putExtra("isBreak", isBreak)
+                                                  putExtra("segTotalSec", segTotalSec)
+                                                  putExtra("sessionTotalSec", sessionTotalSec)
+                                                  putExtra("sessionElapsedBeforeSec", sessionElapsedBeforeSec)
                                               }
                                               try { startService(i) } catch (_: Exception) {}
                                           }
@@ -808,14 +1072,11 @@ jobs:
                           } catch (_: Exception) {}
                       }
 
-                      private fun openUrlSafe(rawUrl: String): Boolean {
-                          return try {
-                              val fixed = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
-                              val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fixed)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                              startActivity(intent)
-                              true
-                          } catch (_: Exception) { false }
-                      }
+                      private fun openUrlSafe(rawUrl: String): Boolean = try {
+                          val fixed = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
+                          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fixed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                          true
+                      } catch (_: Exception) { false }
 
                       private fun hasUsagePermission(): Boolean = try {
                           val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -840,12 +1101,22 @@ jobs:
                           }
                       }
 
-                      private fun startTimerServiceCompat(endEpochMs: Long, label: String, isBreak: Boolean) {
+                      private fun startTimerServiceCompat(
+                          endEpochMs: Long,
+                          label: String,
+                          isBreak: Boolean,
+                          segTotalSec: Int,
+                          sessionTotalSec: Int,
+                          sessionElapsedBeforeSec: Int
+                      ) {
                           val i = Intent(this, RiodartTimerService::class.java).apply {
                               action = RiodartTimerService.ACTION_START
                               putExtra("endEpochMs", endEpochMs)
                               putExtra("label", label)
                               putExtra("isBreak", isBreak)
+                              putExtra("segTotalSec", segTotalSec)
+                              putExtra("sessionTotalSec", sessionTotalSec)
+                              putExtra("sessionElapsedBeforeSec", sessionElapsedBeforeSec)
                           }
                           try {
                               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
@@ -888,6 +1159,7 @@ jobs:
                           } catch (_: Exception) { false }
                       }
 
+                      // Combines UsageEvents + UsageStatsManager INTERVAL_DAILY so full screen time is recorded accurately across OEMs
                       private fun computeDailyScreenTime(distracting: Set<String>): List<Any> {
                           if (!hasUsagePermission()) return emptyList<Any>()
                           val nowMs = System.currentTimeMillis()
@@ -895,8 +1167,10 @@ jobs:
                           val dayStarts = LongArray(dayCount)
                           val dayEnds = LongArray(dayCount)
                           val dayKeys = Array(dayCount) { "" }
-                          val totalMs = LongArray(dayCount)
-                          val distMs = LongArray(dayCount)
+                          val eventTotalMs = LongArray(dayCount)
+                          val eventDistMs = LongArray(dayCount)
+                          val statsTotalMs = LongArray(dayCount)
+                          val statsDistMs = LongArray(dayCount)
 
                           val cal = Calendar.getInstance().apply {
                               timeInMillis = nowMs
@@ -921,14 +1195,14 @@ jobs:
                                   val b = min(e, dayEnds[i])
                                   if (b > a) {
                                       val d = b - a
-                                      totalMs[i] += d
-                                      if (isDist) distMs[i] += d
+                                      eventTotalMs[i] += d
+                                      if (isDist) eventDistMs[i] += d
                                   }
                               }
                           }
 
+                          val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
                           try {
-                              val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
                               val events = usm.queryEvents(dayStarts[0] - 3600000L, nowMs)
                               val ev = UsageEvents.Event()
                               var activePkg: String? = null
@@ -963,9 +1237,36 @@ jobs:
                               if (rem != null && nowMs > activeStart) addSpan(rem, activeStart, nowMs)
                           } catch (_: Exception) {}
 
+                          // Cross-check with aggregated daily stats to capture full-day usage even if an OEM dropped events
+                          try {
+                              val maxDayMs = 86400000L
+                              for (i in 0 until dayCount) {
+                                  val list = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dayStarts[i], dayEnds[i])
+                                  if (list != null) {
+                                      var tSum = 0L
+                                      var dSum = 0L
+                                      val seen = HashSet<String>()
+                                      for (us in list) {
+                                          val p = us.packageName ?: continue
+                                          if (p == "android" || p == "com.android.systemui") continue
+                                          val fg = us.totalTimeInForeground
+                                          if (fg <= 0L) continue
+                                          if (us.lastTimeUsed in dayStarts[i]..dayEnds[i] && seen.add(p)) {
+                                              tSum += fg
+                                              if (distracting.contains(p)) dSum += fg
+                                          }
+                                      }
+                                      statsTotalMs[i] = min(tSum, maxDayMs)
+                                      statsDistMs[i] = min(dSum, maxDayMs)
+                                  }
+                              }
+                          } catch (_: Exception) {}
+
                           val resultList = ArrayList<Any>()
                           for (i in 0 until dayCount) {
-                              resultList.add(mapOf("date" to dayKeys[i], "totalMs" to totalMs[i], "distractingMs" to distMs[i]))
+                              val finalTotal = min(max(eventTotalMs[i], statsTotalMs[i]), 86400000L)
+                              val finalDist = min(max(eventDistMs[i], statsDistMs[i]), finalTotal)
+                              resultList.add(mapOf("date" to dayKeys[i], "totalMs" to finalTotal, "distractingMs" to finalDist))
                           }
                           return resultList
                       }
@@ -1040,8 +1341,7 @@ jobs:
       - name: Install dependencies
         run: |
           flutter pub get
-          flutter pub upgrade google_mobile_ads
-          grep -A 3 "google_mobile_ads:" pubspec.lock || true
+          flutter pub upgrade google_mobile_ads webview_flutter qr_flutter
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -1075,14 +1375,6 @@ jobs:
               sleep 30
               $BUILD_CMD
             else
-              FAIL_FILE=$(grep -oE "Build file '[^']+'" /tmp/build.log | head -n 1 | cut -d"'" -f2 || true)
-              FAIL_LINE=$(grep -oE "Build file '[^']+' line: [0-9]+" /tmp/build.log | head -n 1 | grep -oE "[0-9]+$" || true)
-              if [ -n "$FAIL_FILE" ] && [ -n "$FAIL_LINE" ] && [ -f "$FAIL_FILE" ]; then
-                echo "=== Context around $FAIL_FILE:$FAIL_LINE ==="
-                START=$((FAIL_LINE > 10 ? FAIL_LINE - 10 : 1))
-                END=$((FAIL_LINE + 10))
-                nl -ba "$FAIL_FILE" | sed -n "${START},${END}p"
-              fi
               exit 1
             fi
           fi
