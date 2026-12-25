@@ -82,7 +82,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
             if (me != null) ...[
               Container(
-                padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
+                padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
                 decoration: BoxDecoration(
                   color: accent.withAlpha(isDark ? 36 : 24),
                   borderRadius: BorderRadius.circular(22),
@@ -138,12 +138,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         ],
                       ),
                     ),
-                    // Rotating sword strictly for the current user
+                    // Enlarged diagonal rotating sword strictly for the current user
                     SwordEmblem(
                       rank: state.swordEvaluation.currentRank,
-                      size: 68,
+                      size: 86,
                       animate: false,
                       continuousSpin: true,
+                      scale: 1.48,
                     ),
                   ],
                 ),
@@ -196,7 +197,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 7),
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
                     decoration: BoxDecoration(
                       color: r.isCurrentUser
                           ? accent.withAlpha(isDark ? 36 : 22)
@@ -241,11 +242,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                             color: r.isCurrentUser ? accent : null,
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         // Rotating sword ONLY for the signed-in user
                         SwordEmblem(
                           rank: sword,
-                          size: 34,
+                          size: 44,
                           animate: false,
                           continuousSpin: r.isCurrentUser,
                         ),
