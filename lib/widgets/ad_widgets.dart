@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/constants/app_constants.dart';
@@ -110,10 +111,9 @@ class _RiodartBannerAdState extends State<RiodartBannerAd> {
   }
 }
 
-/// Unclipped AdMob NativeAd template card sized inside Google's recommended bounds:
-/// - Medium template: 372dp height (recommended 320–400dp)
-/// - Small template: 112dp height (recommended 90–120dp)
-/// Zero ClipRRect wrapping so AdChoices and attribution badges are never clipped.
+/// Custom-factory NativeAd backed by native Android RiodartNativeAdFactory.
+/// Keeps every advertiser asset strictly inside NativeAdView bounds across
+/// phones, foldables, and wide landscape tablets.
 class RiodartNativeAd extends StatefulWidget {
   final TemplateType templateType;
 
@@ -127,6 +127,8 @@ class RiodartNativeAd extends StatefulWidget {
 }
 
 class _RiodartNativeAdState extends State<RiodartNativeAd> {
+  static const String _factoryId = 'riodart_native_ad';
+
   NativeAd? _native;
   bool _loaded = false;
   bool _loading = false;
@@ -157,17 +159,16 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
       return;
     }
     final isDark = _builtForDark ?? true;
-    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final primaryText =
-        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
-    final secondaryText =
-        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-    final ctaBg = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final ctaText = isDark ? const Color(0xFF0A1B16) : Colors.white;
+    final isMedium = widget.templateType == TemplateType.medium;
 
     _loading = true;
     final ad = NativeAd(
       adUnitId: AppConstants.androidNativeAdUnitId,
+      factoryId: _factoryId,
+      customOptions: <String, Object>{
+        'isDark': isDark,
+        'variant': isMedium ? 'medium' : 'small',
+      },
       request: const AdRequest(),
       nativeAdOptions: NativeAdOptions(
         adChoicesPlacement: AdChoicesPlacement.topRightCorner,
@@ -196,32 +197,6 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
           }
         },
       ),
-      nativeTemplateStyle: NativeTemplateStyle(
-        templateType: widget.templateType,
-        mainBackgroundColor: bg,
-        cornerRadius: 12.0,
-        callToActionTextStyle: NativeTemplateTextStyle(
-          textColor: ctaText,
-          backgroundColor: ctaBg,
-          style: NativeTemplateFontStyle.bold,
-          size: 13.5,
-        ),
-        primaryTextStyle: NativeTemplateTextStyle(
-          textColor: primaryText,
-          style: NativeTemplateFontStyle.bold,
-          size: 14.5,
-        ),
-        secondaryTextStyle: NativeTemplateTextStyle(
-          textColor: secondaryText,
-          style: NativeTemplateFontStyle.normal,
-          size: 12.0,
-        ),
-        tertiaryTextStyle: NativeTemplateTextStyle(
-          textColor: secondaryText,
-          style: NativeTemplateFontStyle.normal,
-          size: 11.0,
-        ),
-      ),
     );
     ad.load();
   }
@@ -237,10 +212,24 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
   Widget build(BuildContext context) {
     if (!_loaded || _native == null) return const SizedBox.shrink();
     final isMedium = widget.templateType == TemplateType.medium;
-    return SizedBox(
-      width: double.infinity,
-      height: isMedium ? 372 : 112,
-      child: AdWidget(ad: _native!),
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double maxW =
+            constraints.hasBoundedWidth ? constraints.maxWidth : 400.0;
+        final double targetW =
+            isMedium ? math.min(maxW, 400.0) : math.min(maxW, 520.0);
+        final double targetH = isMedium ? 368.0 : 120.0;
+        if (targetW < 280.0) return const SizedBox.shrink();
+
+        return Center(
+          child: SizedBox(
+            width: targetW,
+            height: targetH,
+            child: AdWidget(ad: _native!),
+          ),
+        );
+      },
     );
   }
 }
