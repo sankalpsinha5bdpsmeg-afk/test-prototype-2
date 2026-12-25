@@ -22,16 +22,15 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
   // Step 0 = App Introduction (no questions)
-  // Steps 1..14 = 14 onboarding & setup steps
-  static const int _questionSteps = 14;
-  static const int _lastStepIndex = _questionSteps; // 14
+  // Steps 1..13 = 13 onboarding & setup steps (Date of Birth removed)
+  static const int _questionSteps = 13;
+  static const int _lastStepIndex = _questionSteps; // 13
 
   int _step = 0;
   bool _saving = false;
   bool _routedAfterAuth = false;
 
   final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _dobCtrl = TextEditingController();
   final TextEditingController _parentEmailCtrl = TextEditingController();
   final TextEditingController _appSearchCtrl = TextEditingController();
 
@@ -59,7 +58,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (lifecycle == AppLifecycleState.resumed && mounted) {
       final state = AppStateScope.of(context);
       state.refreshPermissionsAndScreenTime();
-      if (_step == 14 && state.installedApps.isEmpty) {
+      if (_step == 13 && state.installedApps.isEmpty) {
         state.loadInstalledApps();
       }
     }
@@ -93,7 +92,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _nameCtrl.dispose();
-    _dobCtrl.dispose();
     _parentEmailCtrl.dispose();
     _appSearchCtrl.dispose();
     super.dispose();
@@ -118,20 +116,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         }
         return true;
       case 3:
-        final raw = _dobCtrl.text.trim();
-        if (!RegExp(r'^\d{2}/\d{2}/\d{2}$').hasMatch(raw)) {
-          _errorText = 'Use dd/mm/yy format (for example, 14/08/11).';
-          return false;
-        }
-        final parts = raw.split('/');
-        final day = int.tryParse(parts[0]) ?? 0;
-        final month = int.tryParse(parts[1]) ?? 0;
-        if (day < 1 || day > 31 || month < 1 || month > 12) {
-          _errorText = 'Please enter a valid day and month.';
-          return false;
-        }
-        return true;
-      case 4:
         if (_currentClass.isEmpty) {
           _errorText = 'Select your current class.';
           return false;
@@ -141,42 +125,42 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           return false;
         }
         return true;
-      case 5:
+      case 4:
         if (_exams.isEmpty) {
           _errorText = 'Choose at least one goal or exam.';
           return false;
         }
         return true;
-      case 6:
+      case 5:
         if (_studyFrequency.isEmpty) {
           _errorText = 'Select your current study frequency.';
           return false;
         }
         return true;
-      case 7:
+      case 6:
         if (_singleGo.isEmpty) {
           _errorText = 'Select your single-session focus range.';
           return false;
         }
         return true;
-      case 8:
+      case 7:
         if (_distractions.isEmpty) {
           _errorText = 'Pick at least one distraction.';
           return false;
         }
         return true;
-      case 9:
+      case 8:
         if (_phoneUsage.isEmpty) {
           _errorText = 'Pick your average daily phone usage.';
           return false;
         }
         return true;
+      case 9:
       case 10:
-      case 11:
-      case 13:
-      case 14:
-        return true;
       case 12:
+      case 13:
+        return true;
+      case 11:
         if (!AuthService.isValidEmail(_parentEmailCtrl.text)) {
           _errorText = 'Enter a valid parent email address for Emergency Stop.';
           return false;
@@ -190,7 +174,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   PendingOnboardingDraft _buildDraft() => PendingOnboardingDraft(
         displayName: _nameCtrl.text.trim(),
         heardFrom: _heardFrom,
-        birthDob: _dobCtrl.text.trim(),
         currentClass: _currentClass,
         board: _needsBoard ? _board : '',
         exams: _exams.toList(),
@@ -216,9 +199,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       final next = _step + 1;
       setState(() => _step = next);
       final state = AppStateScope.of(context);
-      if (next == 13) {
+      if (next == 12) {
         state.refreshPermissionsAndScreenTime();
-      } else if (next == 14 && state.installedApps.isEmpty) {
+      } else if (next == 13 && state.installedApps.isEmpty) {
         state.loadInstalledApps();
       }
       return;
@@ -231,7 +214,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       await state.completeOnboarding(
         displayName: draft.displayName,
         heardFrom: draft.heardFrom,
-        birthDob: draft.birthDob,
         currentClass: draft.currentClass,
         board: draft.board,
         exams: draft.exams,
@@ -279,7 +261,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final isIntro = _step == 0;
-    final progress = isIntro ? 0.0 : (_step / _questionSteps).clamp(0.0, 1.0);
+    final double progress =
+        isIntro ? 0.0 : (_step / _questionSteps).clamp(0.0, 1.0).toDouble();
 
     final ctaLabel = isIntro
         ? 'Get Started'
@@ -287,7 +270,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             ? (widget.isAlreadyAuthenticated
                 ? 'Launch Riodart'
                 : 'Continue to Sign Up')
-            : (_step == 13 ? 'Next: Select Apps' : 'Continue');
+            : (_step == 12 ? 'Next: Select Apps' : 'Continue');
 
     return Scaffold(
       body: SafeArea(
@@ -332,7 +315,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 ),
               ),
             Expanded(
-              child: _step == 14
+              child: _step == 13
                   ? _buildAppPickerStep(state, isDark, accent, muted)
                   : SingleChildScrollView(
                       padding: EdgeInsets.fromLTRB(
@@ -681,649 +664,4 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     Color muted,
   ) {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final query = _appSearchCtrl.text.trim().toLowerCase();
-    final filtered = state.installedApps.where((app) {
-      if (query.isEmpty) return true;
-      return app.label.toLowerCase().contains(query) ||
-          app.packageName.toLowerCase().contains(query);
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Select apps to block',
-                      style: TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.6,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withAlpha(isDark ? 34 : 24),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      '${_selectedBlockedApps.length} selected',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: accent,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Starts at 0 selected. Pick distracting apps to lock during focus sessions (you cannot change them mid-session).',
-                style: TextStyle(fontSize: 13, color: muted, height: 1.35),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _appSearchCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  hintText: 'Search installed apps...',
-                  prefixIcon: Icon(Icons.search_rounded),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: state.isLoadingApps
-              ? const Center(child: CircularProgressIndicator())
-              : filtered.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'No apps loaded yet. You can continue with 0 selected and pick them in IDNFLS anytime.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: muted, fontSize: 13),
-                            ),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: state.loadInstalledApps,
-                              icon: const Icon(Icons.refresh_rounded, size: 18),
-                              label: const Text('Reload Apps'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
-                      itemCount: filtered.length,
-                      itemBuilder: (_, i) {
-                        final app = filtered[i];
-                        final checked =
-                            _selectedBlockedApps.contains(app.packageName);
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: checked
-                                ? AppColors.coral.withAlpha(isDark ? 36 : 20)
-                                : surface,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: CheckboxListTile(
-                            value: checked,
-                            onChanged: (v) {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                if (v == true) {
-                                  _selectedBlockedApps.add(app.packageName);
-                                } else {
-                                  _selectedBlockedApps.remove(app.packageName);
-                                }
-                              });
-                            },
-                            activeColor: AppColors.coral,
-                            title: Text(
-                              app.label,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                              ),
-                            ),
-                            subtitle: Text(
-                              app.packageName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: muted),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStepBody(
-    AppState state,
-    bool isDark,
-    Color accent,
-    Color muted,
-  ) {
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-
-    switch (_step) {
-      case 0:
-        return _buildIntroSlide(isDark, accent, muted);
-
-      case 1:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'What should we call you?',
-              'Your display name shows on your profile and rankings (2–24 characters).',
-              muted,
-            ),
-            TextField(
-              controller: _nameCtrl,
-              maxLength: 24,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'First name or nickname',
-                hintText: 'e.g. Aarav',
-                prefixIcon: Icon(Icons.person_outline_rounded),
-              ),
-            ),
-          ],
-        );
-
-      case 2:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'How did you hear about Riodart?',
-              'Helps us know where scholars discover us.',
-              muted,
-            ),
-            ...AppConstants.heardFromOptions.map(
-              (o) => _optionTile(
-                label: o,
-                selected: _heardFrom == o,
-                isDark: isDark,
-                accent: accent,
-                onTap: () => setState(() => _heardFrom = o),
-              ),
-            ),
-          ],
-        );
-
-      case 3:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'When Were You Born?',
-              'Enter your date of birth in dd/mm/yy format.',
-              muted,
-            ),
-            TextField(
-              controller: _dobCtrl,
-              keyboardType: TextInputType.datetime,
-              inputFormatters: [_DobSlashFormatter()],
-              decoration: const InputDecoration(
-                labelText: 'Date of Birth (dd/mm/yy)',
-                hintText: '14/08/11',
-                prefixIcon: Icon(Icons.cake_outlined),
-              ),
-            ),
-          ],
-        );
-
-      case 4:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Current class & board',
-              'Personalizes your study goals and weekly pace.',
-              muted,
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: AppConstants.classOptions.map((cls) {
-                return ChoiceChip(
-                  label: Text(cls),
-                  selected: _currentClass == cls,
-                  onSelected: (_) => setState(() {
-                    _currentClass = cls;
-                    if (cls == 'Others') _board = '';
-                  }),
-                );
-              }).toList(),
-            ),
-            if (_needsBoard) ...[
-              const SizedBox(height: 22),
-              Text(
-                'Which board?',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: muted,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: AppConstants.boardOptions.map((b) {
-                  return ChoiceChip(
-                    label: Text(b),
-                    selected: _board == b,
-                    onSelected: (_) => setState(() => _board = b),
-                  );
-                }).toList(),
-              ),
-            ],
-          ],
-        );
-
-      case 5:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Which exams are you aiming for?',
-              'Select as many as apply.',
-              muted,
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 10,
-              children: AppConstants.examOptions.map((exam) {
-                final sel = _exams.contains(exam);
-                return FilterChip(
-                  label: Text(exam),
-                  selected: sel,
-                  onSelected: (v) => setState(() {
-                    if (v) {
-                      _exams.add(exam);
-                    } else {
-                      _exams.remove(exam);
-                    }
-                  }),
-                );
-              }).toList(),
-            ),
-          ],
-        );
-
-      case 6:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'How often do you study right now?',
-              'Be honest — just your starting baseline.',
-              muted,
-            ),
-            ...AppConstants.studyFrequencyOptions.map(
-              (o) => _optionTile(
-                label: o,
-                selected: _studyFrequency == o,
-                isDark: isDark,
-                accent: accent,
-                onTap: () => setState(() => _studyFrequency = o),
-              ),
-            ),
-          ],
-        );
-
-      case 7:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'How long can you focus in a single go?',
-              'Sets your Pomodoro comfort zone.',
-              muted,
-            ),
-            ...AppConstants.singleGoOptions.map(
-              (o) => _optionTile(
-                label: o,
-                selected: _singleGo == o,
-                isDark: isDark,
-                accent: accent,
-                onTap: () => setState(() => _singleGo = o),
-              ),
-            ),
-          ],
-        );
-
-      case 8:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'What pulls you off track?',
-              'Pick every distraction you want Riodart to help you beat.',
-              muted,
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 10,
-              children: AppConstants.distractionOptions.map((d) {
-                final sel = _distractions.contains(d);
-                return FilterChip(
-                  label: Text(d),
-                  selected: sel,
-                  onSelected: (v) => setState(() {
-                    if (v) {
-                      _distractions.add(d);
-                    } else {
-                      _distractions.remove(d);
-                    }
-                  }),
-                );
-              }).toList(),
-            ),
-          ],
-        );
-
-      case 9:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Average daily phone usage?',
-              'We compare this against your real tracked screen time.',
-              muted,
-            ),
-            ...AppConstants.phoneUsageOptions.map(
-              (o) => _optionTile(
-                label: o,
-                selected: _phoneUsage == o,
-                isDark: isDark,
-                accent: accent,
-                onTap: () => setState(() => _phoneUsage = o),
-              ),
-            ),
-          ],
-        );
-
-      case 10:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Set your daily study goal',
-              'Adjust anytime from Settings (1–24 hrs).',
-              muted,
-            ),
-            const SizedBox(height: 12),
-            Center(
-              child: Text(
-                '$_dailyGoalHours ${_dailyGoalHours == 1 ? 'hour' : 'hours'} / day',
-                style: TextStyle(
-                  fontSize: 34,
-                  fontWeight: FontWeight.w900,
-                  color: accent,
-                  letterSpacing: -1,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Slider(
-              value: _dailyGoalHours.toDouble(),
-              min: 1,
-              max: 24,
-              divisions: 23,
-              label: '${_dailyGoalHours}h',
-              onChanged: (v) => setState(() => _dailyGoalHours = v.round()),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [1, 2, 3, 4, 6, 8].map((h) {
-                return ChoiceChip(
-                  label: Text('${h}h'),
-                  selected: _dailyGoalHours == h,
-                  onSelected: (_) => setState(() => _dailyGoalHours = h),
-                );
-              }).toList(),
-            ),
-          ],
-        );
-
-      case 11:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Choose your focus plan',
-              'Sessions flow Focus → Break → Focus automatically without stopping early.',
-              muted,
-            ),
-            ...StudyPlanType.values.map(
-              (plan) => _optionTile(
-                label: plan.displayName,
-                subtitle: plan.subtitle,
-                icon: plan == StudyPlanType.focusAchiever
-                    ? Icons.local_fire_department_rounded
-                    : plan == StudyPlanType.focusDeveloper
-                        ? Icons.trending_up_rounded
-                        : Icons.spa_rounded,
-                selected: _studyPlan == plan,
-                isDark: isDark,
-                accent: accent,
-                onTap: () => setState(() => _studyPlan = plan),
-              ),
-            ),
-          ],
-        );
-
-      case 12:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              "Parent's Email",
-              'It Will Be Used For Emergency Stop',
-              muted,
-            ),
-            TextField(
-              controller: _parentEmailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: "Parent's email (required)",
-                hintText: 'parent@example.com',
-                prefixIcon: Icon(Icons.shield_outlined),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.coral.withAlpha(isDark ? 30 : 18),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.qr_code_2_rounded,
-                      color: AppColors.coral, size: 22),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'When you hit Emergency Stop, Riodart generates a QR code pre-addressed to this email with a one-time unlock code.',
-                      style: TextStyle(fontSize: 12.5, height: 1.4),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-
-      default:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _heading(
-              'Set up protection & tracking',
-              'Grant these once so screen time, floating timer, and app locking work seamlessly.',
-              muted,
-            ),
-            _permissionCard(
-              icon: Icons.insights_rounded,
-              title: 'Usage Access',
-              subtitle: 'Records your full daily screen time vs. focus curves.',
-              granted: state.hasUsagePermission,
-              accent: accent,
-              isDark: isDark,
-              onGrant: state.requestUsageAccess,
-            ),
-            _permissionCard(
-              icon: Icons.picture_in_picture_alt_rounded,
-              title: 'Display Over Other Apps',
-              subtitle: 'Shows the mini countdown bar above other apps.',
-              granted: state.hasOverlayPermission,
-              accent: accent,
-              isDark: isDark,
-              onGrant: state.requestOverlayAccess,
-            ),
-            _permissionCard(
-              icon: Icons.accessibility_new_rounded,
-              title: 'Accessibility Blocker',
-              subtitle: 'Locks blocked apps while a focus block is running.',
-              granted: state.hasAccessibilityPermission,
-              accent: accent,
-              isDark: isDark,
-              onGrant: state.requestAccessibilityAccess,
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Text(
-                'Android 13+ tip: If Accessibility appears greyed out ("Restricted setting"), open Settings → Apps → Riodart → ⋮ → Allow restricted settings.',
-                style: TextStyle(fontSize: 11.5, color: muted, height: 1.35),
-              ),
-            ),
-          ],
-        );
-    }
-  }
-}
-
-class _IntroFeatureRow extends StatelessWidget {
-  final Color surface;
-  final Color iconBg;
-  final Color iconColor;
-  final Color muted;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _IntroFeatureRow({
-    required this.surface,
-    required this.iconBg,
-    required this.iconColor,
-    required this.muted,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: iconColor, size: 21),
-          ),
-          const SizedBox(width: 13),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: muted,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DobSlashFormatter extends TextInputFormatter {
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    final clipped = digits.length > 6 ? digits.substring(0, 6) : digits;
-    final buf = StringBuffer();
-    for (int i = 0; i < clipped.length; i++) {
-      if (i == 2 || i == 4) buf.write('/');
-      buf.write(clipped[i]);
-    }
-    final formatted = buf.toString();
-    return TextEditingValue(
-      text: formatted,
-      selection: TextSelection.collapsed(offset: formatted.length),
-    );
-  }
-}
+    final query = _
