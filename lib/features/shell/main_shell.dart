@@ -48,6 +48,8 @@ class MainShell extends StatelessWidget {
     final isFullscreenTimer =
         state.overlayMode == TimerOverlayMode.fullscreen;
     final celebrationRank = state.pendingSwordCelebration;
+    final journeyPromo = state.pendingJourneyPromotion;
+    final streakBroken = state.pendingStreakBrokenDialog;
 
     return Scaffold(
       extendBody: true,
@@ -140,6 +142,16 @@ class MainShell extends StatelessWidget {
             _SwordCelebrationOverlay(
               rank: celebrationRank,
               onDismiss: state.dismissSwordCelebration,
+            )
+          else if (journeyPromo != null)
+            _JourneyPromotionOverlay(
+              plan: journeyPromo,
+              studyDays: state.journeyStudyDays,
+              onDismiss: state.dismissJourneyPromotion,
+            )
+          else if (streakBroken)
+            _StreakBrokenOverlay(
+              onDismiss: state.dismissStreakBrokenDialog,
             ),
         ],
       ),
@@ -153,6 +165,208 @@ class _NavItem {
   final String label;
 
   const _NavItem(this.dest, this.icon, this.label);
+}
+
+class _StreakBrokenOverlay extends StatelessWidget {
+  final VoidCallback onDismiss;
+
+  const _StreakBrokenOverlay({required this.onDismiss});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    return Positioned.fill(
+      child: Material(
+        color: Colors.black.withAlpha(150),
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(90),
+                      blurRadius: 30,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: AppColors.coral.withAlpha(isDark ? 38 : 24),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.local_fire_department_outlined,
+                        color: AppColors.coral,
+                        size: 30,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      "You Broke Your Streak. Let's Start Fresh",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.3,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Your streak has been reset to 0 days, while your cumulative Focus Journey days are safe.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: muted,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: onDismiss,
+                        child: const Text('Start Fresh'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JourneyPromotionOverlay extends StatelessWidget {
+  final StudyPlanType plan;
+  final int studyDays;
+  final VoidCallback onDismiss;
+
+  const _JourneyPromotionOverlay({
+    required this.plan,
+    required this.studyDays,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    final icon = switch (plan) {
+      StudyPlanType.focusBuilder => Icons.spa_rounded,
+      StudyPlanType.focusDeveloper => Icons.trending_up_rounded,
+      StudyPlanType.focusAchiever => Icons.local_fire_department_rounded,
+      StudyPlanType.commonGround => Icons.emoji_events_rounded,
+    };
+
+    final message = plan == StudyPlanType.commonGround
+        ? 'All paths meet here! You reached Common Ground after $studyDays study days.'
+        : 'You completed $studyDays cumulative study days and unlocked ${plan.displayName}.';
+
+    return Positioned.fill(
+      child: Material(
+        color: Colors.black.withAlpha(170),
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 26),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'JOURNEY MILESTONE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.8,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: accent.withAlpha(isDark ? 38 : 24),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(icon, color: accent, size: 36),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      plan.displayName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: muted,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      plan.subtitle,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: onDismiss,
+                        child: const Text('Continue Journey'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SwordCelebrationOverlay extends StatefulWidget {
