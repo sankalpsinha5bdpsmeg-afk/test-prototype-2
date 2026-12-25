@@ -1,28 +1,19 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
+import 'package:riodart/services/auth_service.dart';
 
-/// Opens the Emergency Stop flow (Rewarded Ad -> Scannable Parent QR Code + PIN/Hold confirmation).
+/// Opens the server-backed Emergency Stop dialog:
+/// 1) 6-digit Parent Email Code via Supabase `emergency-stop` Edge Function
+/// 2) Limited Force Exit (4 per IST month, server-enforced + offline queue)
 void showRiodartEmergencyStopDialog(BuildContext context, AppState state) {
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _EmergencyStopDialog(
-      studentName: state.account.displayName.isNotEmpty
-          ? state.account.displayName
-          : 'Student',
-      parentEmail: state.account.parentEmail,
-      remainingText: state.formattedTotalRemaining,
-      onConfirmStop: () {
-        state.completeEmergencyStop();
-        Navigator.of(context).pop();
-      },
-    ),
+    builder: (_) => _EmergencyStopDialog(state: state),
   );
 }
 
@@ -198,7 +189,7 @@ class FloatingTimerOverlay extends StatelessWidget {
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
 
-    // WHOLE-SCREEN ZEN MODE TIMER (with Total Session Bar, Targets, Audio, Emergency Stop)
+    // WHOLE-SCREEN ZEN MODE TIMER
     if (mode == TimerOverlayMode.fullscreen) {
       final totalPct = (state.overallTimelineProgress * 100).round();
       return Positioned.fill(
@@ -251,7 +242,6 @@ class FloatingTimerOverlay extends StatelessWidget {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                     children: [
-                      // Circular Timer Ring
                       Center(
                         child: SizedBox(
                           width: 226,
@@ -295,8 +285,6 @@ class FloatingTimerOverlay extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-
-                      // Multi-segment Total Session Bar Card
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -337,8 +325,6 @@ class FloatingTimerOverlay extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 14),
-
-                      // Action Row
                       Row(
                         children: [
                           Expanded(
@@ -382,8 +368,6 @@ class FloatingTimerOverlay extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 16),
-
-                      // Targets Right Inside Timer Screen
                       Container(
                         padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
                         decoration: BoxDecoration(
@@ -445,8 +429,6 @@ class FloatingTimerOverlay extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 12),
-
-                      // Quick Soundscape Pill
                       InkWell(
                         onTap: () => _showMusicSheet(context, state),
                         borderRadius: BorderRadius.circular(18),
@@ -509,7 +491,7 @@ class FloatingTimerOverlay extends StatelessWidget {
       );
     }
 
-    // PROFESSIONAL EXPANDED TIMER CARD (borderless tonal + total session bar + Emergency Stop)
+    // EXPANDED TIMER CARD
     if (mode == TimerOverlayMode.card) {
       return Positioned(
         left: 16,
@@ -619,7 +601,7 @@ class FloatingTimerOverlay extends StatelessWidget {
       );
     }
 
-    // COMPACT PILL WITH MINI PROGRESS BAR
+    // COMPACT PILL
     return Positioned(
       right: 16,
       bottom: 84 + safeBottom,
@@ -731,247 +713,376 @@ class _TimerArcPainter extends CustomPainter {
 }
 
 class _EmergencyStopDialog extends StatefulWidget {
-  final String studentName;
-  final String parentEmail;
-  final String remainingText;
-  final VoidCallback onConfirmStop;
+  final AppState state;
 
-  const _EmergencyStopDialog({
-    required this.studentName,
-    required this.parentEmail,
-    required this.remainingText,
-    required this.onConfirmStop,
-  });
+  const _EmergencyStopDialog({required this.state});
 
   @override
   State<_EmergencyStopDialog> createState() => _EmergencyStopDialogState();
 }
 
 class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
-  late final String _pin;
-  bool _adStepDone = false;
-  bool _adUnavailable = false;
-  double _holdProgress = 0.0;
-  Timer? _holdTimer;
   final TextEditingController _pinCtrl = TextEditingController();
-  String? _pinError;
+  bool _sending = false;
+  bool _verifying = false;
+  bool _forcing = false;
+  bool _codeSent = false;
+  bool _confirmingForceExit = false;
+  String? _statusMsg;
+  bool _statusIsError = false;
 
   @override
   void initState() {
     super.initState();
-    _pin = (1000 + math.Random.secure().nextInt(9000)).toString();
-  }
-
-  String _buildMailtoUri() {
-    final to = Uri.encodeComponent(
-      widget.parentEmail.isNotEmpty
-          ? widget.parentEmail
-          : 'parent@example.com',
-    );
-    final subject = Uri.encodeComponent('Riodart Emergency Stop Code');
-    final nowStr = DateTime.now().toLocal().toString().substring(0, 16);
-    final body = Uri.encodeComponent(
-      '${widget.studentName} requested an Emergency Stop with ${widget.remainingText} left ($nowStr).\n\n'
-      'Unlock PIN: $_pin',
-    );
-    return 'mailto:$to?subject=$subject&body=$body';
-  }
-
-  void _watchRewardedAd() {
-    AdService.showRewardedAd(
-      onRewardEarned: () {
-        if (mounted) setState(() => _adStepDone = true);
-      },
-      onUnavailable: () {
-        if (mounted) {
-          setState(() {
-            _adUnavailable = true;
-            _adStepDone = true;
-          });
-        }
-      },
-    );
-  }
-
-  void _verifyPin() {
-    if (_pinCtrl.text.trim() == _pin) {
-      HapticFeedback.heavyImpact();
-      widget.onConfirmStop();
-    } else {
-      setState(() => _pinError = 'Wrong PIN. Scan the QR to read it.');
-    }
-  }
-
-  void _startHold() {
-    _holdTimer?.cancel();
-    _holdTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      setState(() {
-        _holdProgress += 0.017;
-        if (_holdProgress >= 1.0) {
-          t.cancel();
-          HapticFeedback.heavyImpact();
-          widget.onConfirmStop();
-        }
-      });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.state.loadForceExitsLeft();
     });
-  }
-
-  void _cancelHold() {
-    _holdTimer?.cancel();
-    if (mounted) setState(() => _holdProgress = 0.0);
   }
 
   @override
   void dispose() {
-    _holdTimer?.cancel();
+    _pinCtrl.clear();
     _pinCtrl.dispose();
     super.dispose();
   }
 
+  String _mapStatusMessage(String status) {
+    switch (status) {
+      case 'sent':
+        return 'Code sent to your parent. It works for 10 minutes.';
+      case 'wait':
+        return 'Wait a minute before asking again.';
+      case 'daily_limit':
+        return 'No more codes today.';
+      case 'email_change_pending':
+        return 'A new parent email starts working after 7 days.';
+      case 'bad_email':
+        return 'Add a valid parent email in Settings.';
+      case 'own_email':
+        return 'Use your parent’s email, not yours.';
+      case 'wrong_code':
+        return 'Wrong or expired code.';
+      default:
+        return status.isNotEmpty
+            ? status
+            : 'Could not reach the server. Check your connection and try again.';
+    }
+  }
+
+  Future<void> _sendCode() async {
+    final parentEmail = widget.state.account.parentEmail.trim();
+    if (!AuthService.isValidEmail(parentEmail)) {
+      setState(() {
+        _statusIsError = true;
+        _statusMsg = _mapStatusMessage('bad_email');
+      });
+      return;
+    }
+
+    setState(() {
+      _sending = true;
+      _statusMsg = null;
+      _statusIsError = false;
+    });
+    try {
+      final status = await AuthService.sendEmergencyStopCode(parentEmail);
+      if (!mounted) return;
+      final ok = status == 'sent';
+      setState(() {
+        if (ok) _codeSent = true;
+        _statusIsError = !ok;
+        _statusMsg = _mapStatusMessage(status);
+      });
+    } on FunctionException catch (e) {
+      if (!mounted) return;
+      final st = AuthService.extractEdgeStatus(e.details);
+      setState(() {
+        _statusIsError = true;
+        _statusMsg = _mapStatusMessage(st);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusIsError = true;
+        _statusMsg =
+            'Could not send code right now. Check your internet connection.';
+      });
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _verifyCode() async {
+    final code = _pinCtrl.text.trim();
+    if (code.length != 6) {
+      setState(() {
+        _statusIsError = true;
+        _statusMsg = 'Enter the 6-digit code sent to your parent.';
+      });
+      return;
+    }
+
+    setState(() {
+      _verifying = true;
+      _statusMsg = null;
+      _statusIsError = false;
+    });
+    try {
+      final status = await AuthService.verifyEmergencyStopCode(code);
+      if (!mounted) return;
+      if (status == 'approved') {
+        HapticFeedback.heavyImpact();
+        _pinCtrl.clear();
+        widget.state.completeEmergencyStop();
+        Navigator.of(context).pop();
+      } else {
+        setState(() {
+          _statusIsError = true;
+          _statusMsg = _mapStatusMessage(
+            status.isNotEmpty ? status : 'wrong_code',
+          );
+        });
+      }
+    } on FunctionException catch (e) {
+      if (!mounted) return;
+      final st = AuthService.extractEdgeStatus(e.details);
+      setState(() {
+        _statusIsError = true;
+        _statusMsg = _mapStatusMessage(st.isNotEmpty ? st : 'wrong_code');
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusIsError = true;
+        _statusMsg =
+            'Could not verify right now. Check your internet connection.';
+      });
+    } finally {
+      if (mounted) setState(() => _verifying = false);
+    }
+  }
+
+  Future<void> _confirmForceExit() async {
+    setState(() {
+      _forcing = true;
+      _statusMsg = null;
+      _statusIsError = false;
+    });
+    final res = await widget.state.attemptForceExit();
+    if (!mounted) return;
+    setState(() {
+      _forcing = false;
+      _confirmingForceExit = false;
+    });
+
+    if (res.allowed) {
+      HapticFeedback.heavyImpact();
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            res.usedOffline
+                ? 'Session ended offline. ${res.remaining} force exit(s) left this month (will sync when online).'
+                : 'Session ended. ${res.remaining} force exit(s) left this month.',
+          ),
+        ),
+      );
+    } else {
+      setState(() {
+        _statusIsError = true;
+        _statusMsg =
+            'No force exits left this month. Ask your parent for a code.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final parentLabel = widget.parentEmail.isNotEmpty
-        ? widget.parentEmail
-        : 'no parent email saved';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final surfaceAlt =
+        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
 
-    return AlertDialog(
-      title: const Row(
-        children: [
-          Icon(Icons.emergency_rounded, color: AppColors.coral),
-          SizedBox(width: 8),
-          Text('Emergency Stop'),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: !_adStepDone
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'To unlock the Emergency Stop QR code, complete a short video ad first.',
-                    style: TextStyle(fontSize: 13.5, height: 1.4),
+    return AnimatedBuilder(
+      animation: widget.state,
+      builder: (_, __) {
+        final left = widget.state.forceExitsLeft;
+        final parentEmail = widget.state.account.parentEmail.trim();
+        final busy = _sending || _verifying || _forcing;
+
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.emergency_rounded, color: AppColors.coral),
+              SizedBox(width: 8),
+              Text('Emergency Stop'),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  parentEmail.isNotEmpty
+                      ? 'Request a 6-digit code sent to $parentEmail.'
+                      : 'Add a valid parent email in Settings to use parent codes.',
+                  style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: busy ? null : _sendCode,
+                  icon: _sending
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.mail_outline_rounded, size: 18),
+                  label: Text(
+                    _codeSent ? 'Send New Code' : 'Send Code to Parent',
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Alert contact: $parentLabel',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.coral,
-                    ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _pinCtrl,
+                  enabled: !busy,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6,
                   ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _watchRewardedAd,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.coral,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.play_circle_fill_rounded),
-                    label: const Text('Watch Video Ad to Unlock'),
+                  decoration: const InputDecoration(
+                    labelText: '6-digit parent code',
+                    counterText: '',
                   ),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_adUnavailable)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        'Ad unavailable right now — QR unlocked directly.',
-                        style: TextStyle(fontSize: 11.5, color: AppColors.amber),
-                      ),
-                    ),
-                  const Text(
-                    "Scan this QR with your parent's phone to draft the stop alert email & reveal the 4-digit unlock PIN:",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, height: 1.35),
-                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: busy ? null : _verifyCode,
+                  child: _verifying
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Verify & End Session'),
+                ),
+                if (_statusMsg != null) ...[
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(11),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
+                      color: (_statusIsError ? AppColors.coral : accent)
+                          .withAlpha(isDark ? 34 : 20),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: QrImageView(
-                      data: _buildMailtoUri(),
-                      version: QrVersions.auto,
-                      size: 166,
-                      backgroundColor: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _pinCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 4,
-                    textAlign: TextAlign.center,
-                    decoration: InputDecoration(
-                      labelText: '4-digit PIN from QR',
-                      counterText: '',
-                      errorText: _pinError,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _verifyPin,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 44),
-                      backgroundColor: AppColors.coral,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: const Text('Unlock & End Session'),
-                  ),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: _holdProgress,
-                      minHeight: 5,
-                      valueColor:
-                          const AlwaysStoppedAnimation<Color>(AppColors.coral),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  GestureDetector(
-                    onTapDown: (_) => _startHold(),
-                    onTapUp: (_) => _cancelHold(),
-                    onTapCancel: _cancelHold,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.coral.withAlpha(24),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'No second device? Hold 3s',
-                          style: TextStyle(
-                            color: AppColors.coral,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                    child: Text(
+                      _statusMsg!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: _statusIsError ? AppColors.coral : accent,
                       ),
                     ),
                   ),
                 ],
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Keep Focusing'),
-        ),
-      ],
+                const SizedBox(height: 16),
+                Divider(height: 1, color: surfaceAlt),
+                const SizedBox(height: 14),
+                if (!_confirmingForceExit)
+                  OutlinedButton.icon(
+                    onPressed: (busy || left <= 0)
+                        ? null
+                        : () => setState(() => _confirmingForceExit = true),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: left > 0
+                          ? AppColors.coral.withAlpha(isDark ? 28 : 16)
+                          : surfaceAlt,
+                      foregroundColor: left > 0 ? AppColors.coral : muted,
+                    ),
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(
+                      widget.state.isForceExitLoading
+                          ? 'Force Exit (checking...)'
+                          : 'Force Exit ($left left this month)',
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.coral.withAlpha(isDark ? 30 : 18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Use 1 of your $left monthly force exits to end this session early? Resets on the 1st (IST).',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => setState(
+                                          () => _confirmingForceExit = false,
+                                        ),
+                                child: const Text('Cancel'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: busy ? null : _confirmForceExit,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.coral,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 40),
+                                ),
+                                child: _forcing
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text('Confirm'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(context).pop(),
+              child: const Text('Keep Focusing'),
+            ),
+          ],
+        );
+      },
     );
   }
 }
