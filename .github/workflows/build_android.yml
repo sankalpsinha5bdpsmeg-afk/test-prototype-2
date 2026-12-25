@@ -43,7 +43,7 @@ jobs:
             mv lib/main.dart.bak lib/main.dart
           fi
 
-      - name: Configure com.darkvoyagerlabs.riodart, Native Bridge, Custom NativeAdFactory, Audio, Swords & SVGs
+      - name: Configure com.darkvoyagerlabs.riodart, Native Bridge, Notifications, NativeAdFactory, Audio, Swords & SVGs
         run: |
           python3 - << 'PYEOF'
           from collections import deque
@@ -57,7 +57,7 @@ jobs:
 
           NEW_PKG = "com.darkvoyagerlabs.riodart"
 
-          # 1. AndroidManifest.xml (com.darkvoyagerlabs.riodart deep link + Option 1 activity-alias)
+          # 1. AndroidManifest.xml
           manifest_xml = r'''<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
@@ -66,6 +66,7 @@ jobs:
               <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>
               <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 
@@ -146,6 +147,16 @@ jobs:
                       </intent-filter>
                   </activity-alias>
 
+                  <receiver
+                      android:name=".RiodartDailyReminderReceiver"
+                      android:enabled="true"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                          <action android:name="com.darkvoyagerlabs.riodart.DAILY_SWORD_REMINDER"/>
+                      </intent-filter>
+                  </receiver>
+
                   <meta-data
                       android:name="flutterEmbedding"
                       android:value="2"/>
@@ -225,7 +236,7 @@ jobs:
               with open(strings_path, "w") as f:
                   f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' + desc_line + '</resources>\n')
 
-          # 3. Enforce com.darkvoyagerlabs.riodart in Gradle (both kts and groovy fallback)
+          # 3. Enforce com.darkvoyagerlabs.riodart in Gradle
           gradle_kts = "android/app/build.gradle.kts"
           if os.path.exists(gradle_kts):
               with open(gradle_kts, "r") as f:
@@ -251,13 +262,10 @@ jobs:
               with open(gradle_groovy, "w") as f:
                   f.write(g)
 
-          # 4. Clean out stale com/riodart Kotlin/Java folders and write into com/darkvoyagerlabs/riodart
-          old_kt_dir = "android/app/src/main/kotlin/com/riodart"
-          if os.path.isdir(old_kt_dir):
-              shutil.rmtree(old_kt_dir)
-          old_java_dir = "android/app/src/main/java/com/riodart"
-          if os.path.isdir(old_java_dir):
-              shutil.rmtree(old_java_dir)
+          # 4. Clean stale com/riodart folders and write Kotlin sources
+          for stale in ("android/app/src/main/kotlin/com/riodart", "android/app/src/main/java/com/riodart"):
+              if os.path.isdir(stale):
+                  shutil.rmtree(stale)
 
           kt_dir = "android/app/src/main/kotlin/com/darkvoyagerlabs/riodart"
           os.makedirs(kt_dir, exist_ok=True)
@@ -269,7 +277,148 @@ jobs:
               with open(os.path.join(kt_dir, filename), "w") as out_f:
                   out_f.write(txt)
 
-          # Custom bounded NativeAdFactory to keep every advertiser asset strictly inside NativeAdView
+          # Daily sword distance reminder + Break notification helper
+          write_kt("RiodartDailyReminderReceiver.kt", r'''
+              package __PKG__
+
+              import android.app.AlarmManager
+              import android.app.Notification
+              import android.app.NotificationChannel
+              import android.app.NotificationManager
+              import android.app.PendingIntent
+              import android.content.BroadcastReceiver
+              import android.content.Context
+              import android.content.Intent
+              import android.os.Build
+              import java.util.Calendar
+
+              class RiodartDailyReminderReceiver : BroadcastReceiver() {
+                  companion object {
+                      const val PREFS = "riodart_reminder_prefs"
+                      const val KEY_TITLE = "daily_title"
+                      const val KEY_BODY = "daily_body"
+                      const val KEY_HOUR = "daily_hour"
+                      const val KEY_MINUTE = "daily_minute"
+                      const val ACTION_DAILY = "com.darkvoyagerlabs.riodart.DAILY_SWORD_REMINDER"
+                      const val DAILY_CHANNEL_ID = "riodart_daily_sword"
+                      const val BREAK_CHANNEL_ID = "riodart_break_alerts"
+                      const val DAILY_NOTIF_ID = 4301
+                      const val BREAK_NOTIF_ID = 4302
+
+                      fun saveAndSchedule(ctx: Context, title: String, body: String, hour: Int, minute: Int) {
+                          ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                              .edit()
+                              .putString(KEY_TITLE, title)
+                              .putString(KEY_BODY, body)
+                              .putInt(KEY_HOUR, hour.coerceIn(0, 23))
+                              .putInt(KEY_MINUTE, minute.coerceIn(0, 59))
+                              .apply()
+                          scheduleAlarm(ctx, hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+                      }
+
+                      fun scheduleAlarm(ctx: Context, hour: Int, minute: Int) {
+                          val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                          val intent = Intent(ctx, RiodartDailyReminderReceiver::class.java).apply {
+                              action = ACTION_DAILY
+                          }
+                          val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          } else PendingIntent.FLAG_UPDATE_CURRENT
+                          val pi = PendingIntent.getBroadcast(ctx, DAILY_NOTIF_ID, intent, flags)
+
+                          val cal = Calendar.getInstance().apply {
+                              set(Calendar.HOUR_OF_DAY, hour)
+                              set(Calendar.MINUTE, minute)
+                              set(Calendar.SECOND, 0)
+                              set(Calendar.MILLISECOND, 0)
+                              if (timeInMillis <= System.currentTimeMillis() + 60000L) {
+                                  add(Calendar.DAY_OF_YEAR, 1)
+                              }
+                          }
+                          try {
+                              am.setInexactRepeating(
+                                  AlarmManager.RTC_WAKEUP,
+                                  cal.timeInMillis,
+                                  AlarmManager.INTERVAL_DAY,
+                                  pi
+                              )
+                          } catch (_: Exception) {}
+                      }
+
+                      fun showNotification(
+                          ctx: Context,
+                          channelId: String,
+                          channelName: String,
+                          notifId: Int,
+                          title: String,
+                          body: String,
+                          highPriority: Boolean
+                      ) {
+                          val nm = ctx.getSystemService(NotificationManager::class.java)
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              if (nm.getNotificationChannel(channelId) == null) {
+                                  val imp = if (highPriority) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+                                  val ch = NotificationChannel(channelId, channelName, imp)
+                                  nm.createNotificationChannel(ch)
+                              }
+                          }
+                          val openIntent = Intent(ctx, MainActivity::class.java).apply {
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                          }
+                          val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          } else PendingIntent.FLAG_UPDATE_CURRENT
+                          val pi = PendingIntent.getActivity(ctx, notifId, openIntent, flags)
+                          val smallIcon = if (ctx.applicationInfo.icon != 0) {
+                              ctx.applicationInfo.icon
+                          } else {
+                              android.R.drawable.ic_lock_idle_alarm
+                          }
+                          val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              Notification.Builder(ctx, channelId)
+                          } else {
+                              @Suppress("DEPRECATION") Notification.Builder(ctx)
+                          }
+                          builder.setContentTitle(title)
+                              .setContentText(body)
+                              .setStyle(Notification.BigTextStyle().bigText(body))
+                              .setSmallIcon(smallIcon)
+                              .setAutoCancel(true)
+                              .setContentIntent(pi)
+                          try {
+                              nm.notify(notifId, builder.build())
+                          } catch (_: Exception) {}
+                      }
+                  }
+
+                  override fun onReceive(context: Context, intent: Intent?) {
+                      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                      val title = prefs.getString(KEY_TITLE, "Next Sword Awaits") ?: "Next Sword Awaits"
+                      val body = prefs.getString(KEY_BODY, "Log a focus block today to move closer to your next Riodart sword.") ?: ""
+                      val hour = prefs.getInt(KEY_HOUR, 19)
+                      val minute = prefs.getInt(KEY_MINUTE, 0)
+
+                      if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+                          scheduleAlarm(context, hour, minute)
+                          return
+                      }
+
+                      if (body.isNotBlank()) {
+                          showNotification(
+                              context,
+                              DAILY_CHANNEL_ID,
+                              "Daily Sword Progress",
+                              DAILY_NOTIF_ID,
+                              title,
+                              body,
+                              false
+                          )
+                      }
+                  }
+              }
+          ''')
+
+          # Custom bounded NativeAdFactory
           write_kt("RiodartNativeAdFactory.kt", r'''
               package __PKG__
 
@@ -342,7 +491,6 @@ jobs:
                       }
                       adView.addView(root)
 
-                      // Attribution row ("Ad" badge + right margin reserved for SDK AdChoices icon)
                       val badgeRow = LinearLayout(context).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
@@ -466,20 +614,10 @@ jobs:
                           contentRow.addView(ctaView)
                           root.addView(contentRow)
 
-                          bindAssets(
-                              adView = adView,
-                              nativeAd = nativeAd,
-                              headlineView = headlineView,
-                              bodyView = bodyView,
-                              advertiserView = advertiserView,
-                              iconView = iconView,
-                              mediaView = null,
-                              ctaView = ctaView
-                          )
+                          bindAssets(adView, nativeAd, headlineView, bodyView, advertiserView, iconView, null, ctaView)
                           return adView
                       }
 
-                      // Medium layout: weighted MediaView absorbs remaining height with zero overflow
                       val headerRow = LinearLayout(context).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
@@ -594,16 +732,7 @@ jobs:
                           storeView.visibility = View.VISIBLE
                       }
 
-                      bindAssets(
-                          adView = adView,
-                          nativeAd = nativeAd,
-                          headlineView = headlineView,
-                          bodyView = bodyView,
-                          advertiserView = advertiserView,
-                          iconView = iconView,
-                          mediaView = mediaView,
-                          ctaView = ctaView
-                      )
+                      bindAssets(adView, nativeAd, headlineView, bodyView, advertiserView, iconView, mediaView, ctaView)
                       return adView
                   }
 
@@ -1381,6 +1510,13 @@ jobs:
                                       openSettingsSafe(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true)
                                       result.success(true)
                                   }
+                                  "hasNotificationPermission" -> {
+                                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                          result.success(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                                      } else {
+                                          result.success(true)
+                                      }
+                                  }
                                   "requestNotificationPermission" -> {
                                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                           val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -1389,6 +1525,28 @@ jobs:
                                       } else {
                                           result.success(true)
                                       }
+                                  }
+                                  "showBreakNotification" -> {
+                                      val title = call.argument<String>("title") ?: "Break started"
+                                      val body = call.argument<String>("body") ?: "Rest your eyes before the next focus block."
+                                      RiodartDailyReminderReceiver.showNotification(
+                                          this,
+                                          RiodartDailyReminderReceiver.BREAK_CHANNEL_ID,
+                                          "Break Alerts",
+                                          RiodartDailyReminderReceiver.BREAK_NOTIF_ID,
+                                          title,
+                                          body,
+                                          true
+                                      )
+                                      result.success(true)
+                                  }
+                                  "scheduleDailySwordReminder" -> {
+                                      val title = call.argument<String>("title") ?: "Next Sword Awaits"
+                                      val body = call.argument<String>("body") ?: "Focus today to unlock your next sword."
+                                      val hour = call.argument<Number>("hour")?.toInt() ?: 19
+                                      val minute = call.argument<Number>("minute")?.toInt() ?: 0
+                                      RiodartDailyReminderReceiver.saveAndSchedule(this, title, body, hour, minute)
+                                      result.success(true)
                                   }
                                   "pickTextMaterial" -> {
                                       if (pendingFileResult != null) {
@@ -1557,473 +1715,4 @@ jobs:
 
                           if (useDark && (!darkEnabled || lightEnabled)) {
                               packageManager.setComponentEnabledSetting(darkComp, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-                              packageManager.setComponentEnabledSetting(lightComp, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-                          } else if (!useDark && (!lightEnabled || darkEnabled)) {
-                              packageManager.setComponentEnabledSetting(lightComp, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-                              packageManager.setComponentEnabledSetting(darkComp, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-                          }
-                      } catch (_: Exception) {}
-                  }
-
-                  private fun openUrlSafe(rawUrl: String): Boolean = try {
-                      val fixed = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
-                      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fixed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                      true
-                  } catch (_: Exception) { false }
-
-                  private fun hasUsagePermission(): Boolean = try {
-                      val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-                      val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                          appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-                      } else {
-                          @Suppress("DEPRECATION") appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-                      }
-                      mode == AppOpsManager.MODE_ALLOWED
-                  } catch (_: Exception) { false }
-
-                  private fun hasOverlayPermission(): Boolean =
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
-
-                  private fun openSettingsSafe(action: String, withPkgUri: Boolean) {
-                      try {
-                          val intent = if (withPkgUri) Intent(action, Uri.parse("package:$packageName")) else Intent(action)
-                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                          startActivity(intent)
-                      } catch (_: Exception) {
-                          try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-                      }
-                  }
-
-                  private fun startTimerServiceCompat(
-                      endEpochMs: Long,
-                      label: String,
-                      isBreak: Boolean,
-                      segTotalSec: Int,
-                      sessionTotalSec: Int,
-                      sessionElapsedBeforeSec: Int
-                  ) {
-                      val i = Intent(this, RiodartTimerService::class.java).apply {
-                          action = RiodartTimerService.ACTION_START
-                          putExtra("endEpochMs", endEpochMs)
-                          putExtra("label", label)
-                          putExtra("isBreak", isBreak)
-                          putExtra("segTotalSec", segTotalSec)
-                          putExtra("sessionTotalSec", sessionTotalSec)
-                          putExtra("sessionElapsedBeforeSec", sessionElapsedBeforeSec)
-                      }
-                      try {
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-                      } catch (_: Exception) {}
-                  }
-
-                  private fun queryInstalledApps(): List<Any> {
-                      val out = HashMap<String, String>()
-                      try {
-                          val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-                          val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                              packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-                          } else {
-                              @Suppress("DEPRECATION") packageManager.queryIntentActivities(intent, 0)
-                          }
-                          for (ri in list) {
-                              val p = ri.activityInfo.packageName
-                              if (p == packageName) continue
-                              out[p] = ri.loadLabel(packageManager).toString()
-                          }
-                      } catch (_: Exception) {}
-                      val resultList = ArrayList<Any>()
-                      for (entry in out.entries.sortedBy { it.value.lowercase(Locale.US) }) {
-                          resultList.add(mapOf("packageName" to entry.key, "label" to entry.value))
-                      }
-                      return resultList
-                  }
-
-                  private fun wasBlockedAppOpened(startMs: Long, endMs: Long, blocked: Set<String>): Boolean {
-                      if (!hasUsagePermission() || blocked.isEmpty() || endMs <= startMs) return false
-                      return try {
-                          val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-                          val events = usm.queryEvents(startMs, endMs)
-                          val ev = UsageEvents.Event()
-                          while (events.hasNextEvent()) {
-                              events.getNextEvent(ev)
-                              if (ev.eventType == 1 && blocked.contains(ev.packageName)) return true
-                          }
-                          false
-                      } catch (_: Exception) { false }
-                  }
-
-                  private fun computeDailyScreenTime(distracting: Set<String>): List<Any> {
-                      if (!hasUsagePermission()) return emptyList<Any>()
-                      val nowMs = System.currentTimeMillis()
-                      val dayCount = 28
-                      val dayStarts = LongArray(dayCount)
-                      val dayEnds = LongArray(dayCount)
-                      val dayKeys = Array(dayCount) { "" }
-                      val eventTotalMs = LongArray(dayCount)
-                      val eventDistMs = LongArray(dayCount)
-                      val statsTotalMs = LongArray(dayCount)
-                      val statsDistMs = LongArray(dayCount)
-
-                      val cal = Calendar.getInstance().apply {
-                          timeInMillis = nowMs
-                          set(Calendar.HOUR_OF_DAY, 0)
-                          set(Calendar.MINUTE, 0)
-                          set(Calendar.SECOND, 0)
-                          set(Calendar.MILLISECOND, 0)
-                          add(Calendar.DAY_OF_YEAR, -(dayCount - 1))
-                      }
-                      for (i in 0 until dayCount) {
-                          dayStarts[i] = cal.timeInMillis
-                          dayKeys[i] = String.format(Locale.US, "%04d-%02d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
-                          cal.add(Calendar.DAY_OF_YEAR, 1)
-                          dayEnds[i] = min(cal.timeInMillis, nowMs)
-                      }
-
-                      fun addSpan(pkg: String, s: Long, e: Long) {
-                          if (e <= s || pkg == "android" || pkg == "com.android.systemui") return
-                          val isDist = distracting.contains(pkg)
-                          for (i in 0 until dayCount) {
-                              val a = max(s, dayStarts[i])
-                              val b = min(e, dayEnds[i])
-                              if (b > a) {
-                                  val d = b - a
-                                  eventTotalMs[i] += d
-                                  if (isDist) eventDistMs[i] += d
-                              }
-                          }
-                      }
-
-                      val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-                      try {
-                          val events = usm.queryEvents(dayStarts[0] - 3600000L, nowMs)
-                          val ev = UsageEvents.Event()
-                          var activePkg: String? = null
-                          var activeStart = 0L
-                          while (events.hasNextEvent()) {
-                              events.getNextEvent(ev)
-                              val t = ev.timeStamp
-                              when (ev.eventType) {
-                                  1 -> {
-                                      val prev = activePkg
-                                      if (prev != null && t > activeStart) addSpan(prev, activeStart, t)
-                                      activePkg = ev.packageName
-                                      activeStart = t
-                                  }
-                                  2, 23 -> {
-                                      val prev = activePkg
-                                      if (prev != null && prev == ev.packageName && t > activeStart) {
-                                          addSpan(prev, activeStart, t)
-                                          activePkg = null
-                                      }
-                                  }
-                                  16, 17, 26 -> {
-                                      val prev = activePkg
-                                      if (prev != null && t > activeStart) {
-                                          addSpan(prev, activeStart, t)
-                                          activePkg = null
-                                      }
-                                  }
-                              }
-                          }
-                          val rem = activePkg
-                          if (rem != null && nowMs > activeStart) addSpan(rem, activeStart, nowMs)
-                      } catch (_: Exception) {}
-
-                      try {
-                          val maxDayMs = 86400000L
-                          for (i in 0 until dayCount) {
-                              val list = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dayStarts[i], dayEnds[i])
-                              if (list != null) {
-                                  var tSum = 0L
-                                  var dSum = 0L
-                                  val seen = HashSet<String>()
-                                  for (us in list) {
-                                      val p = us.packageName ?: continue
-                                      if (p == "android" || p == "com.android.systemui") continue
-                                      val fg = us.totalTimeInForeground
-                                      if (fg <= 0L) continue
-                                      if (us.lastTimeUsed in dayStarts[i]..dayEnds[i] && seen.add(p)) {
-                                          tSum += fg
-                                          if (distracting.contains(p)) dSum += fg
-                                      }
-                                  }
-                                  statsTotalMs[i] = min(tSum, maxDayMs)
-                                  statsDistMs[i] = min(dSum, maxDayMs)
-                              }
-                          }
-                      } catch (_: Exception) {}
-
-                      val resultList = ArrayList<Any>()
-                      for (i in 0 until dayCount) {
-                          val finalTotal = min(max(eventTotalMs[i], statsTotalMs[i]), 86400000L)
-                          val finalDist = min(max(eventDistMs[i], statsDistMs[i]), finalTotal)
-                          resultList.add(mapOf("date" to dayKeys[i], "totalMs" to finalTotal, "distractingMs" to finalDist))
-                      }
-                      return resultList
-                  }
-              }
-          ''')
-
-          # 5. Strip solid light-grey background from all 10 copyrighted sword PNGs & center cleanly
-          sword_names = [
-              "01_initiate.png",
-              "02_apprentice.png",
-              "03_disciplined.png",
-              "04_guardian.png",
-              "05_vanguard.png",
-              "06_elite.png",
-              "07_ascendant.png",
-              "08_paragon.png",
-              "09_transcendent.png",
-              "10_eternal.png",
-          ]
-
-          def strip_flat_bg_and_center(src_path, dst_path):
-              im = Image.open(src_path).convert("RGBA")
-              w, h = im.size
-              px = im.load()
-
-              corners = [px[2, 2], px[w - 3, 2], px[2, h - 3], px[w - 3, h - 3]]
-              if min(c[3] for c in corners) < 25:
-                  im.save(dst_path, "PNG")
-                  print("Sword already transparent:", dst_path)
-                  return
-
-              br = sorted(c[0] for c in corners)[1]
-              bg = sorted(c[1] for c in corners)[1]
-              bb = sorted(c[2] for c in corners)[1]
-
-              def dist(r, g, b):
-                  return math.sqrt((r - br) ** 2 + (g - bg) ** 2 + (b - bb) ** 2)
-
-              visited = [[False] * w for _ in range(h)]
-              q = deque()
-              for x in range(w):
-                  q.append((x, 0))
-                  q.append((x, h - 1))
-              for y in range(h):
-                  q.append((0, y))
-                  q.append((w - 1, y))
-
-              thresh = 24.0
-              feather_max = 42.0
-              while q:
-                  x, y = q.popleft()
-                  if visited[y][x]:
-                      continue
-                  visited[y][x] = True
-                  r, g, b, a = px[x, y]
-                  d = dist(r, g, b)
-                  if d <= thresh:
-                      px[x, y] = (r, g, b, 0)
-                      if x > 0 and not visited[y][x - 1]:
-                          q.append((x - 1, y))
-                      if x + 1 < w and not visited[y][x + 1]:
-                          q.append((x + 1, y))
-                      if y > 0 and not visited[y - 1][x]:
-                          q.append((x, y - 1))
-                      if y + 1 < h and not visited[y + 1][x]:
-                          q.append((x, y + 1))
-                  elif d <= feather_max:
-                      alpha = int(((d - thresh) / (feather_max - thresh)) * 255)
-                      px[x, y] = (r, g, b, min(a, alpha))
-
-              bbox = im.getbbox()
-              if bbox:
-                  cropped = im.crop(bbox)
-                  cw, ch = cropped.size
-                  side = max(cw, ch)
-                  pad = int(side * 0.08)
-                  canvas_sz = side + pad * 2
-                  sq = Image.new("RGBA", (canvas_sz, canvas_sz), (0, 0, 0, 0))
-                  sq.alpha_composite(cropped, ((canvas_sz - cw) // 2, (canvas_sz - ch) // 2))
-                  im = sq.resize((512, 512), Image.LANCZOS)
-              im.save(dst_path, "PNG")
-              print("Processed sword PNG:", dst_path)
-
-          for sname in sword_names:
-              found = None
-              for cand in [
-                  os.path.join("assets/images", sname),
-                  os.path.join("assets/swords", sname),
-                  os.path.join("assets", sname),
-                  sname,
-              ]:
-                  if os.path.exists(cand):
-                      found = cand
-                      break
-              if not found:
-                  matches = glob.glob(f"**/{sname}", recursive=True)
-                  if matches:
-                      found = matches[0]
-              if found:
-                  dst = os.path.join("assets/images", sname)
-                  try:
-                      strip_flat_bg_and_center(found, dst)
-                  except Exception as ex:
-                      print("Sword processing failed for", sname, ex)
-                      if found != dst:
-                          shutil.copy2(found, dst)
-              else:
-                  print("WARNING: Sword asset not found in repo:", sname)
-
-          # 6. Rasterize both uploaded SVGs to PNGs + Dark & Light launcher icon sets
-          def render_fallback(dark=True):
-              sz = 512
-              outer = (238, 241, 246, 255) if dark else (28, 42, 58, 255)
-              inner = (188, 228, 205, 255) if dark else (42, 157, 143, 255)
-              coral = (244, 67, 54, 255) if dark else (224, 82, 59, 255)
-              im = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-              d = ImageDraw.Draw(im)
-              cx, cy = int(sz * 0.47), int(sz * 0.53)
-              r1, r2, r3 = int(sz * 0.34), int(sz * 0.21), int(sz * 0.095)
-              d.arc([cx - r1, cy - r1, cx + r1, cy + r1], start=352, end=284, fill=outer, width=30)
-              d.arc([cx - r2, cy - r2, cx + r2, cy + r2], start=356, end=276, fill=inner, width=28)
-              d.ellipse([cx - r3, cy - r3, cx + r3, cy + r3], fill=coral)
-              d.line([(cx, cy), (int(sz * 0.76), int(sz * 0.24))], fill=coral, width=24)
-              d.polygon([
-                  (int(sz * 0.67), int(sz * 0.20)),
-                  (int(sz * 0.84), int(sz * 0.08)),
-                  (int(sz * 0.83), int(sz * 0.19)),
-                  (int(sz * 0.92), int(sz * 0.20)),
-                  (int(sz * 0.80), int(sz * 0.33)),
-                  (int(sz * 0.71), int(sz * 0.27)),
-              ], fill=coral)
-              return im
-
-          def load_logo(svg_name, out_png, dark):
-              svg_path = os.path.join("assets/images", svg_name)
-              if os.path.exists(svg_path):
-                  try:
-                      subprocess.run(["rsvg-convert", "-w", "512", "-h", "512", svg_path, "-o", out_png], check=True)
-                      print("Rasterized SVG:", svg_path)
-                      return Image.open(out_png).convert("RGBA")
-                  except Exception as ex:
-                      print("rsvg fallback triggered for", svg_path, ex)
-              im = render_fallback(dark=dark)
-              im.save(out_png, "PNG")
-              return im
-
-          def compose_launcher(fg_img, bg_rgba):
-              canvas = Image.new("RGBA", (512, 512), bg_rgba)
-              scaled = fg_img.resize((384, 384), Image.LANCZOS)
-              canvas.alpha_composite(scaled, (64, 64))
-              return canvas
-
-          dark_fg = load_logo("app-logo-for-dark-backgrounds.svg", "assets/images/logo_dark.png", True)
-          light_fg = load_logo("app-logo-for-light-backgrounds.svg", "assets/images/logo_light.png", False)
-          dark_icon = compose_launcher(dark_fg, (9, 17, 22, 255))
-          light_icon = compose_launcher(light_fg, (245, 246, 243, 255))
-
-          anydpi = "android/app/src/main/res/mipmap-anydpi-v26"
-          if os.path.isdir(anydpi):
-              shutil.rmtree(anydpi)
-
-          for folder, sz in {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}.items():
-              out_dir = f"android/app/src/main/res/{folder}"
-              os.makedirs(out_dir, exist_ok=True)
-              d_rs = dark_icon.resize((sz, sz), Image.LANCZOS)
-              l_rs = light_icon.resize((sz, sz), Image.LANCZOS)
-              d_rs.save(f"{out_dir}/ic_launcher.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_round.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_dark.png", "PNG")
-              d_rs.save(f"{out_dir}/ic_launcher_dark_round.png", "PNG")
-              l_rs.save(f"{out_dir}/ic_launcher_light.png", "PNG")
-              l_rs.save(f"{out_dir}/ic_launcher_light_round.png", "PNG")
-          PYEOF
-
-      - name: Install dependencies
-        run: |
-          flutter pub get
-          flutter pub upgrade google_mobile_ads webview_flutter qr_flutter
-
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-riodart-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-riodart-
-
-      - name: Build Android Release APK
-        run: |
-          python3 - << 'PYEOF'
-          import glob, os, re
-
-          # Add Maven Central mirror fallback
-          p = "android/settings.gradle.kts"
-          if os.path.exists(p):
-              with open(p, "r") as f:
-                  s = f.read()
-              mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
-              if mirror not in s and "mavenCentral()" in s:
-                  s = s.replace("mavenCentral()", mirror + "\n        mavenCentral()", 1)
-                  with open(p, "w") as f:
-                      f.write(s)
-
-          # Ensure play-services-ads matches google_mobile_ads so RiodartNativeAdFactory.kt compiles
-          pub_cache = os.environ.get("PUB_CACHE", os.path.expanduser("~/.pub-cache"))
-          locked_ver = ""
-          if os.path.exists("pubspec.lock"):
-              with open("pubspec.lock", "r") as f:
-                  lm = re.search(r'google_mobile_ads:.*?version:\s*"([^"]+)"', f.read(), re.S)
-              if lm:
-                  locked_ver = lm.group(1)
-          gma_gradles = glob.glob(os.path.join(pub_cache, "hosted/pub.dev/google_mobile_ads-*/android/build.gradle*"))
-          candidates = [g for g in gma_gradles if f"google_mobile_ads-{locked_ver}/" in g] if locked_ver else []
-          gma_path = candidates[0] if candidates else (sorted(gma_gradles)[-1] if gma_gradles else "")
-          ads_ver = ""
-          if gma_path and os.path.exists(gma_path):
-              with open(gma_path, "r") as f:
-                  m = re.search(r"com\.google\.android\.gms:play-services-ads:([0-9][0-9.]*)", f.read())
-              if m:
-                  ads_ver = m.group(1)
-                  print("Matched play-services-ads version:", ads_ver)
-
-          if ads_ver:
-              kts = "android/app/build.gradle.kts"
-              if os.path.exists(kts):
-                  with open(kts, "r") as f:
-                      g = f.read()
-                  if "play-services-ads" not in g:
-                      dep = f'    implementation("com.google.android.gms:play-services-ads:{ads_ver}")'
-                      if re.search(r'\bdependencies\s*\{', g):
-                          g = re.sub(r'(\bdependencies\s*\{)', r'\1\n' + dep, g, count=1)
-                      else:
-                          g = g.rstrip() + f'\n\ndependencies {{\n{dep}\n}}\n'
-                      with open(kts, "w") as f:
-                          f.write(g)
-                      print("Added play-services-ads dependency to", kts)
-              grv = "android/app/build.gradle"
-              if os.path.exists(grv):
-                  with open(grv, "r") as f:
-                      g = f.read()
-                  if "play-services-ads" not in g:
-                      dep = f"    implementation 'com.google.android.gms:play-services-ads:{ads_ver}'"
-                      if re.search(r'\bdependencies\s*\{', g):
-                          g = re.sub(r'(\bdependencies\s*\{)', r'\1\n' + dep, g, count=1)
-                      else:
-                          g = g.rstrip() + f"\n\ndependencies {{\n{dep}\n}}\n"
-                      with open(grv, "w") as f:
-                          f.write(g)
-                      print("Added play-services-ads dependency to", grv)
-          PYEOF
-          BUILD_CMD="flutter build apk --release --dart-define=SUPABASE_URL=https://ctalzxvimtwftvvjgjcr.supabase.co --dart-define=SUPABASE_KEY=sb_publishable_0ImdX6-cKl8BbrD4XcbcwQ_PzfUvBgU"
-          set -o pipefail
-          if ! $BUILD_CMD 2>&1 | tee /tmp/build.log; then
-            if grep -qE "429|Too Many Requests|Connection reset|Could not resolve|timed out" /tmp/build.log; then
-              echo "Network/rate-limit error detected. Retrying after 30s..."
-              sleep 30
-              $BUILD_CMD
-            else
-              exit 1
-            fi
-          fi
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: riodart-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+                              packageManager.setComponentEnabledSetting(lightComp, PackageManager.COMPONENT
