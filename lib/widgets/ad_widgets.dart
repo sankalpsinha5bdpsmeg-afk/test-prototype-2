@@ -3,7 +3,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/main.dart';
 
-/// Borderless sponsored Google AdMob 320x50 BannerAd widget.
+/// Unclipped Google AdMob 320x50 BannerAd slot.
 class RiodartBannerAd extends StatefulWidget {
   const RiodartBannerAd({super.key});
 
@@ -80,7 +80,7 @@ class _RiodartBannerAdState extends State<RiodartBannerAd> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -97,10 +97,12 @@ class _RiodartBannerAdState extends State<RiodartBannerAd> {
             ),
           ),
           const SizedBox(height: 4),
-          SizedBox(
-            width: _banner!.size.width.toDouble(),
-            height: _banner!.size.height.toDouble(),
-            child: AdWidget(ad: _banner!),
+          Center(
+            child: SizedBox(
+              width: _banner!.size.width.toDouble(),
+              height: _banner!.size.height.toDouble(),
+              child: AdWidget(ad: _banner!),
+            ),
           ),
         ],
       ),
@@ -108,7 +110,10 @@ class _RiodartBannerAdState extends State<RiodartBannerAd> {
   }
 }
 
-/// Theme-matched Google AdMob NativeAd card using built-in NativeTemplateStyle.
+/// Unclipped AdMob NativeAd template card sized inside Google's recommended bounds:
+/// - Medium template: 372dp height (recommended 320–400dp)
+/// - Small template: 112dp height (recommended 90–120dp)
+/// Zero ClipRRect wrapping so AdChoices and attribution badges are never clipped.
 class RiodartNativeAd extends StatefulWidget {
   final TemplateType templateType;
 
@@ -164,6 +169,10 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
     final ad = NativeAd(
       adUnitId: AppConstants.androidNativeAdUnitId,
       request: const AdRequest(),
+      nativeAdOptions: NativeAdOptions(
+        adChoicesPlacement: AdChoicesPlacement.topRightCorner,
+        mediaAspectRatio: MediaAspectRatio.landscape,
+      ),
       listener: NativeAdListener(
         onAdLoaded: (loadedAd) {
           if (!mounted) {
@@ -190,7 +199,7 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
       nativeTemplateStyle: NativeTemplateStyle(
         templateType: widget.templateType,
         mainBackgroundColor: bg,
-        cornerRadius: 18.0,
+        cornerRadius: 12.0,
         callToActionTextStyle: NativeTemplateTextStyle(
           textColor: ctaText,
           backgroundColor: ctaBg,
@@ -228,16 +237,10 @@ class _RiodartNativeAdState extends State<RiodartNativeAd> {
   Widget build(BuildContext context) {
     if (!_loaded || _native == null) return const SizedBox.shrink();
     final isMedium = widget.templateType == TemplateType.medium;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minWidth: 300,
-          minHeight: isMedium ? 310 : 92,
-          maxHeight: isMedium ? 360 : 120,
-        ),
-        child: AdWidget(ad: _native!),
-      ),
+    return SizedBox(
+      width: double.infinity,
+      height: isMedium ? 372 : 112,
+      child: AdWidget(ad: _native!),
     );
   }
 }
