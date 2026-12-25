@@ -48,10 +48,10 @@ class _SplashScreenState extends State<SplashScreen> {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 520),
+        transitionDuration: const Duration(milliseconds: 380),
         pageBuilder: (_, __, ___) => target,
         transitionsBuilder: (_, animation, __, child) => FadeTransition(
-          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+          opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
           child: child,
         ),
       ),
@@ -61,31 +61,10 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? AppColors.darkBg : AppColors.lightBg;
-    final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
-
     return Scaffold(
-      backgroundColor: bg,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.1),
-                  radius: 0.9,
-                  colors: [
-                    accent.withAlpha(isDark ? 34 : 26),
-                    bg,
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Center(
-            child: RiodartIntroAnimation(onCompleted: _onIntroDone),
-          ),
-        ],
+      backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,
+      body: Center(
+        child: RiodartIntroAnimation(onCompleted: _onIntroDone),
       ),
     );
   }
