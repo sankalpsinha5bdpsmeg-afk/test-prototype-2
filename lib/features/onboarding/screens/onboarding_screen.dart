@@ -1080,11 +1080,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _heading(
-              'Choose your focus plan',
-              'You can switch levels anytime in Settings. Sessions flow Focus → Break → Focus automatically.',
+              'Choose your starting focus plan',
+              'Your journey evolves automatically: Day 14 → Developer, Day 35 → Achiever, Day 60 → Common Ground. Missed days don’t reset it, and you can change your plan anytime in Settings.',
               muted,
             ),
-            ...StudyPlanType.values.map(
+            ...StudyPlanInfo.startingPlans.map(
               (plan) => _optionTile(
                 label: plan.displayName,
                 subtitle: plan.subtitle,
@@ -1097,6 +1097,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 isDark: isDark,
                 accent: accent,
                 onTap: () => setState(() => _studyPlan = plan),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.emoji_events_rounded, color: accent, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'All paths meet at Common Ground (45m focus / 10m break) after 60 cumulative study days.',
+                      style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
