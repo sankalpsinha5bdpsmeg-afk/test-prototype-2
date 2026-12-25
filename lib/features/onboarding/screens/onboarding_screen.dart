@@ -21,7 +21,11 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
-  static const int _totalSteps = 14;
+  // Step 0 = App Introduction (no questions)
+  // Steps 1..14 = 14 onboarding & setup steps
+  static const int _questionSteps = 14;
+  static const int _lastStepIndex = _questionSteps; // 14
+
   int _step = 0;
   bool _saving = false;
   bool _routedAfterAuth = false;
@@ -55,7 +59,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (lifecycle == AppLifecycleState.resumed && mounted) {
       final state = AppStateScope.of(context);
       state.refreshPermissionsAndScreenTime();
-      if (_step == 13 && state.installedApps.isEmpty) {
+      if (_step == 14 && state.installedApps.isEmpty) {
         state.loadInstalledApps();
       }
     }
@@ -100,18 +104,20 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   bool _validateCurrentStep() {
     switch (_step) {
       case 0:
+        return true;
+      case 1:
         if (!AuthService.isValidDisplayName(_nameCtrl.text)) {
           _errorText = 'Enter a name between 2 and 24 characters.';
           return false;
         }
         return true;
-      case 1:
+      case 2:
         if (_heardFrom.isEmpty) {
           _errorText = 'Pick an option to continue.';
           return false;
         }
         return true;
-      case 2:
+      case 3:
         final raw = _dobCtrl.text.trim();
         if (!RegExp(r'^\d{2}/\d{2}/\d{2}$').hasMatch(raw)) {
           _errorText = 'Use dd/mm/yy format (for example, 14/08/11).';
@@ -125,7 +131,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           return false;
         }
         return true;
-      case 3:
+      case 4:
         if (_currentClass.isEmpty) {
           _errorText = 'Select your current class.';
           return false;
@@ -135,42 +141,42 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           return false;
         }
         return true;
-      case 4:
+      case 5:
         if (_exams.isEmpty) {
           _errorText = 'Choose at least one goal or exam.';
           return false;
         }
         return true;
-      case 5:
+      case 6:
         if (_studyFrequency.isEmpty) {
           _errorText = 'Select your current study frequency.';
           return false;
         }
         return true;
-      case 6:
+      case 7:
         if (_singleGo.isEmpty) {
           _errorText = 'Select your single-session focus range.';
           return false;
         }
         return true;
-      case 7:
+      case 8:
         if (_distractions.isEmpty) {
           _errorText = 'Pick at least one distraction.';
           return false;
         }
         return true;
-      case 8:
+      case 9:
         if (_phoneUsage.isEmpty) {
           _errorText = 'Pick your average daily phone usage.';
           return false;
         }
         return true;
-      case 9:
       case 10:
-      case 12:
-      case 13:
-        return true;
       case 11:
+      case 13:
+      case 14:
+        return true;
+      case 12:
         if (!AuthService.isValidEmail(_parentEmailCtrl.text)) {
           _errorText = 'Enter a valid parent email address for Emergency Stop.';
           return false;
@@ -206,13 +212,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     }
     setState(() => _errorText = null);
 
-    if (_step < _totalSteps - 1) {
+    if (_step < _lastStepIndex) {
       final next = _step + 1;
       setState(() => _step = next);
       final state = AppStateScope.of(context);
-      if (next == 12) {
+      if (next == 13) {
         state.refreshPermissionsAndScreenTime();
-      } else if (next == 13 && state.installedApps.isEmpty) {
+      } else if (next == 14 && state.installedApps.isEmpty) {
         state.loadInstalledApps();
       }
       return;
@@ -272,60 +278,69 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-    final progress = (_step + 1) / _totalSteps;
+    final isIntro = _step == 0;
+    final progress = isIntro ? 0.0 : (_step / _questionSteps).clamp(0.0, 1.0);
+
+    final ctaLabel = isIntro
+        ? 'Get Started'
+        : _step == _lastStepIndex
+            ? (widget.isAlreadyAuthenticated
+                ? 'Launch Riodart'
+                : 'Continue to Sign Up')
+            : (_step == 13 ? 'Next: Select Apps' : 'Continue');
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Row(
-                children: [
-                  if (_step > 0)
+            if (!isIntro)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 18, 6),
+                child: Row(
+                  children: [
                     IconButton(
                       onPressed: () => setState(() {
                         _errorText = null;
                         _step--;
                       }),
                       icon: const Icon(Icons.arrow_back_rounded),
-                    )
-                  else
-                    const Padding(
-                      padding: EdgeInsets.only(left: 8),
-                      child: RiodartLogo(size: 28),
                     ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 5,
-                        backgroundColor: isDark
-                            ? AppColors.darkSurfaceAlt
-                            : AppColors.lightSurfaceAlt,
-                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 5,
+                          backgroundColor: isDark
+                              ? AppColors.darkSurfaceAlt
+                              : AppColors.lightSurfaceAlt,
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '${_step + 1}/$_totalSteps',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: muted,
+                    const SizedBox(width: 12),
+                    Text(
+                      '$_step/$_questionSteps',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: muted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             Expanded(
-              child: _step == 13
+              child: _step == 14
                   ? _buildAppPickerStep(state, isDark, accent, muted)
                   : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+                      padding: EdgeInsets.fromLTRB(
+                        22,
+                        isIntro ? 28 : 18,
+                        22,
+                        24,
+                      ),
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
@@ -361,17 +376,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2.2),
                           )
-                        : Text(
-                            _step == _totalSteps - 1
-                                ? (widget.isAlreadyAuthenticated
-                                    ? 'Launch Riodart'
-                                    : 'Continue to Sign Up')
-                                : (_step == 12
-                                    ? 'Next: Select Apps'
-                                    : 'Continue'),
-                          ),
+                        : Text(ctaLabel),
                   ),
-                  if (_step == 0 && !widget.isAlreadyAuthenticated) ...[
+                  if (isIntro && !widget.isAlreadyAuthenticated) ...[
                     const SizedBox(height: 8),
                     TextButton(
                       onPressed: _openLoginDirect,
@@ -390,6 +397,117 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildIntroSlide(bool isDark, Color accent, Color muted) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const RiodartLogo(size: 52),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Riodart',
+                  style: TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.9,
+                    height: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  AppConstants.studioLabel,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2.2,
+                    color: muted,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 30),
+        const Text(
+          'Take back your focus.\nStudy on your terms.',
+          style: TextStyle(
+            fontSize: 31,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.9,
+            height: 1.12,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Built to beat endless scrolling with locked study blocks, honest screen-time tracking, and interactive learning.',
+          style: TextStyle(
+            fontSize: 15,
+            color: muted,
+            height: 1.45,
+          ),
+        ),
+        const SizedBox(height: 28),
+        _IntroFeatureRow(
+          surface: surface,
+          iconBg: accent.withAlpha(isDark ? 34 : 24),
+          iconColor: accent,
+          muted: muted,
+          icon: Icons.timer_rounded,
+          title: 'Continuous Focus & Zen Mode',
+          subtitle:
+              'Pomodoro blocks flow smoothly with breaks excluded from focus time and offline ambient soundscapes.',
+        ),
+        const SizedBox(height: 12),
+        _IntroFeatureRow(
+          surface: surface,
+          iconBg: AppColors.coral.withAlpha(isDark ? 36 : 22),
+          iconColor: AppColors.coral,
+          muted: muted,
+          icon: Icons.shield_rounded,
+          title: 'Smart App Locking',
+          subtitle:
+              'Choose distracting apps before you start. Nothing can be unblocked mid-session.',
+        ),
+        const SizedBox(height: 12),
+        _IntroFeatureRow(
+          surface: surface,
+          iconBg: AppColors.amber.withAlpha(isDark ? 34 : 24),
+          iconColor: AppColors.amber,
+          muted: muted,
+          icon: Icons.insights_rounded,
+          title: 'Screen Time & Sword Ranks',
+          subtitle:
+              'Track real daily screen time against deep focus and climb through 10 Riodart swords.',
+        ),
+        const SizedBox(height: 12),
+        _IntroFeatureRow(
+          surface: surface,
+          iconBg: const Color(0xFF6D8EFF).withAlpha(isDark ? 36 : 24),
+          iconColor: const Color(0xFF6D8EFF),
+          muted: muted,
+          icon: Icons.science_rounded,
+          title: 'IDNFLS Interactive Learning',
+          subtitle:
+              'Turn notes into playable study games, explore physics & math sims, and watch lectures distraction-free.',
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: Text(
+            'Takes about a minute to personalize your setup.',
+            style: TextStyle(fontSize: 12, color: muted),
+          ),
+        ),
+      ],
     );
   }
 
@@ -470,9 +588,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 ),
               ),
               Icon(
-                selected
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
+                selected ? Icons.check_circle_rounded : Icons.circle_outlined,
                 color: selected ? accent : muted.withAlpha(110),
                 size: 21,
               ),
@@ -713,30 +829,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
 
     switch (_step) {
-      // Classic Slide 1: brand intro + name input
       case 0:
+        return _buildIntroSlide(isDark, accent, muted);
+
+      case 1:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.only(top: 10, bottom: 20),
-                child: Column(
-                  children: [
-                    RiodartLogo(size: 72),
-                    SizedBox(height: 12),
-                    Text(
-                      'Riodart',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.7,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             _heading(
               'What should we call you?',
               'Your display name shows on your profile and rankings (2–24 characters).',
@@ -752,30 +851,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 prefixIcon: Icon(Icons.person_outline_rounded),
               ),
             ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.bolt_rounded, size: 20, color: accent),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Smart app locking, continuous Pomodoro sessions, full-day screen time tracking, and interactive learning.',
-                      style: TextStyle(fontSize: 12.5, height: 1.35),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         );
 
-      case 1:
+      case 2:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -796,7 +875,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 2:
+      case 3:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -818,7 +897,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 3:
+      case 4:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -867,7 +946,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 4:
+      case 5:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -897,7 +976,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 5:
+      case 6:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -918,7 +997,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 6:
+      case 7:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -939,7 +1018,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 7:
+      case 8:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -969,7 +1048,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 8:
+      case 9:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -990,7 +1069,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 9:
+      case 10:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1035,7 +1114,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 10:
+      case 11:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1062,7 +1141,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
 
-      case 11:
+      case 12:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1156,6 +1235,75 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ],
         );
     }
+  }
+}
+
+class _IntroFeatureRow extends StatelessWidget {
+  final Color surface;
+  final Color iconBg;
+  final Color iconColor;
+  final Color muted;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _IntroFeatureRow({
+    required this.surface,
+    required this.iconBg,
+    required this.iconColor,
+    required this.muted,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: iconColor, size: 21),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: muted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
