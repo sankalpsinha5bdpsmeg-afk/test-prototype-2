@@ -32,6 +32,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       state.reconcileBackgroundTimer();
       state.refreshPermissionsAndScreenTime();
       state.syncPendingSessions();
+      state.checkDailyStatusOnResume();
     }
   }
 
@@ -248,6 +249,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             ? '<1% of ${state.dailyGoalHours}h goal'
             : '$goalPctRounded% of ${state.dailyGoalHours}h goal');
 
+    final studyDays = state.journeyStudyDays;
+
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
@@ -255,6 +258,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           await state.refreshPermissionsAndScreenTime();
           await state.syncPendingSessions();
           await state.refreshLeaderboard();
+          state.checkDailyStatusOnResume();
         },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 152),
@@ -509,6 +513,111 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ),
             const SizedBox(height: 14),
+
+            // Long-term Focus Journey Milestone Card (Day 0 -> 14d -> 35d -> 60d Common Ground)
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => state.setDestination(AppDestination.settings),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            state.studyPlan == StudyPlanType.commonGround
+                                ? Icons.emoji_events_rounded
+                                : Icons.route_rounded,
+                            size: 18,
+                            color: state.studyPlan == StudyPlanType.commonGround
+                                ? AppColors.gold
+                                : accent,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Focus Journey',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$studyDays / ${AppState.commonGroundMilestoneDays}d',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${state.studyPlan.displayName} · ${state.journeyProgressHeadline}',
+                        style: TextStyle(fontSize: 12, color: muted),
+                      ),
+                      const SizedBox(height: 12),
+                      _JourneyMilestoneTrack(
+                        progress: state.journeyOverallProgress,
+                        studyDays: studyDays,
+                        accent: accent,
+                        trackColor: surfaceAlt,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _JourneyStepLabel(
+                            label: 'Start',
+                            sublabel: '0d',
+                            reached: true,
+                            accent: accent,
+                            muted: muted,
+                          ),
+                          _JourneyStepLabel(
+                            label: 'Developer',
+                            sublabel: '14d',
+                            reached:
+                                studyDays >= AppState.developerMilestoneDays,
+                            accent: accent,
+                            muted: muted,
+                          ),
+                          _JourneyStepLabel(
+                            label: 'Achiever',
+                            sublabel: '35d',
+                            reached:
+                                studyDays >= AppState.achieverMilestoneDays,
+                            accent: accent,
+                            muted: muted,
+                          ),
+                          _JourneyStepLabel(
+                            label: 'Common',
+                            sublabel: '60d',
+                            reached:
+                                studyDays >= AppState.commonGroundMilestoneDays,
+                            accent: AppColors.gold,
+                            muted: muted,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Missed days never reset your journey · Tap to change plan',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: muted.withAlpha(200),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
 
             // Weekly Rhythm + Selected Day Detailed Stats
             if (s.showWeeklyOverview) ...[
@@ -883,6 +992,120 @@ class _DashboardScreenState extends State<DashboardScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+class _JourneyMilestoneTrack extends StatelessWidget {
+  final double progress;
+  final int studyDays;
+  final Color accent;
+  final Color trackColor;
+
+  const _JourneyMilestoneTrack({
+    required this.progress,
+    required this.studyDays,
+    required this.accent,
+    required this.trackColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final milestones = <({int days, Color color})>[
+      (days: 0, color: accent),
+      (days: AppState.developerMilestoneDays, color: accent),
+      (days: AppState.achieverMilestoneDays, color: accent),
+      (days: AppState.commonGroundMilestoneDays, color: AppColors.gold),
+    ];
+
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final w = constraints.maxWidth;
+        const dotSize = 10.0;
+        final usableW = (w - dotSize).clamp(1.0, double.infinity);
+
+        return SizedBox(
+          height: 14,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 5.5,
+                    backgroundColor: trackColor,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      studyDays >= AppState.commonGroundMilestoneDays
+                          ? AppColors.gold
+                          : accent,
+                    ),
+                  ),
+                ),
+              ),
+              ...milestones.map((m) {
+                final frac = m.days / AppState.commonGroundMilestoneDays;
+                final reached = studyDays >= m.days;
+                return Positioned(
+                  left: usableW * frac,
+                  child: Container(
+                    width: dotSize,
+                    height: dotSize,
+                    decoration: BoxDecoration(
+                      color: reached ? m.color : trackColor,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _JourneyStepLabel extends StatelessWidget {
+  final String label;
+  final String sublabel;
+  final bool reached;
+  final Color accent;
+  final Color muted;
+
+  const _JourneyStepLabel({
+    required this.label,
+    required this.sublabel,
+    required this.reached,
+    required this.accent,
+    required this.muted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: reached ? FontWeight.w800 : FontWeight.w600,
+            color: reached ? accent : muted,
+          ),
+        ),
+        Text(
+          sublabel,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w600,
+            color: muted,
+          ),
+        ),
+      ],
     );
   }
 }
