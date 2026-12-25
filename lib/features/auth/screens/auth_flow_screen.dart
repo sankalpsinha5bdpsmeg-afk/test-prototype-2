@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
+import 'package:riodart/features/auth/screens/permissions_setup_screen.dart';
 import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
 import 'package:riodart/features/shell/main_shell.dart';
 import 'package:riodart/services/app_state.dart';
@@ -14,11 +15,11 @@ typedef DraftJsonMap = Map<String, dynamic>;
 enum AuthMode { login, signUp, verifySignupOtp, forgotPassword, resetOtp }
 
 class PendingOnboardingDraft {
-  static const String _key = 'riodart_pending_onboarding_v2';
+  static const String _key = 'riodart_pending_onboarding_v3';
+  static const String _loginPermsKey = 'riodart_pending_login_permissions';
 
   final String displayName;
   final String heardFrom;
-  final String birthDob;
   final String currentClass;
   final String board;
   final List<String> exams;
@@ -34,7 +35,6 @@ class PendingOnboardingDraft {
   const PendingOnboardingDraft({
     required this.displayName,
     required this.heardFrom,
-    required this.birthDob,
     required this.currentClass,
     required this.board,
     required this.exams,
@@ -51,7 +51,6 @@ class PendingOnboardingDraft {
   DraftJsonMap toMap() => {
         'displayName': displayName,
         'heardFrom': heardFrom,
-        'birthDob': birthDob,
         'currentClass': currentClass,
         'board': board,
         'exams': exams,
@@ -69,7 +68,6 @@ class PendingOnboardingDraft {
       PendingOnboardingDraft(
         displayName: m['displayName'] as String? ?? '',
         heardFrom: m['heardFrom'] as String? ?? '',
-        birthDob: m['birthDob'] as String? ?? '',
         currentClass: m['currentClass'] as String? ?? '',
         board: m['board'] as String? ?? '',
         exams: (m['exams'] as List?)?.map((e) => e.toString()).toList() ?? [],
@@ -111,6 +109,22 @@ class PendingOnboardingDraft {
     await prefs.remove(_key);
   }
 
+  static Future<void> setPendingLoginPermissions(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value) {
+      await prefs.setBool(_loginPermsKey, true);
+    } else {
+      await prefs.remove(_loginPermsKey);
+    }
+  }
+
+  static Future<bool> consumePendingLoginPermissions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final flag = prefs.getBool(_loginPermsKey) ?? false;
+    if (flag) await prefs.remove(_loginPermsKey);
+    return flag;
+  }
+
   static Future<bool> applyIfPresent(AppState state) async {
     final draft = await load();
     if (draft == null) return false;
@@ -119,7 +133,6 @@ class PendingOnboardingDraft {
     await state.completeOnboarding(
       displayName: draft.displayName,
       heardFrom: draft.heardFrom,
-      birthDob: draft.birthDob,
       currentClass: draft.currentClass,
       board: draft.board,
       exams: draft.exams,
@@ -195,24 +208,19 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
     await state.initializedFuture;
     if (!mounted) return;
 
-    if (state.hasCompletedOnboarding) {
-      await PendingOnboardingDraft.clear();
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const MainShell()),
-        (_) => false,
-      );
-      return;
-    }
+    final fromExistingLogin =
+        _mode == AuthMode.login || _mode == AuthMode.resetOtp;
+    final hadLoginFlag =
+        await PendingOnboardingDraft.consumePendingLoginPermissions();
 
-    if (widget.pendingDraft != null) {
+    // New user completing Sign Up with their freshly collected onboarding draft
+    if (widget.pendingDraft != null && !fromExistingLogin) {
       final d = widget.pendingDraft!;
       final plan = StudyPlanType
           .values[d.planIndex.clamp(0, StudyPlanType.values.length - 1)];
       await state.completeOnboarding(
         displayName: d.displayName,
         heardFrom: d.heardFrom,
-        birthDob: d.birthDob,
         currentClass: d.currentClass,
         board: d.board,
         exams: d.exams,
@@ -229,6 +237,20 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(builder: (_) => const MainShell()),
+        (_) => false,
+      );
+      return;
+    }
+
+    // Existing account login (email/password, recovery, or Google returning user):
+    // skip onboarding and show ONLY the Permissions screen while details stay saved.
+    if (fromExistingLogin || state.hasCompletedOnboarding || hadLoginFlag) {
+      await PendingOnboardingDraft.clear();
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => const PermissionsSetupScreen(),
+        ),
         (_) => false,
       );
       return;
@@ -385,6 +407,9 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
   Future<void> _googleSignIn() async {
     if (widget.pendingDraft != null) {
       await PendingOnboardingDraft.save(widget.pendingDraft!);
+      await PendingOnboardingDraft.setPendingLoginPermissions(false);
+    } else {
+      await PendingOnboardingDraft.setPendingLoginPermissions(true);
     }
     await _run(() async {
       await AuthService.signInWithGoogle();
