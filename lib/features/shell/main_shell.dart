@@ -167,10 +167,6 @@ class _NavItem {
   const _NavItem(this.dest, this.icon, this.label);
 }
 
-/// Option B + 2 + Extra Polish:
-/// Floating Forged Reliquary Chest over a blurred & dimmed backdrop -> tap to
-/// shake, crack, burst with rays/sparks (plus golden halo for Eternal) -> unveil
-/// the enlarged diagonal sword with a periodic metallic sheen sweep.
 class _SwordReliquaryOverlay extends StatefulWidget {
   final SwordRank rank;
   final VoidCallback onDismiss;
@@ -437,6 +433,7 @@ class _SwordReliquaryOverlayState extends State<_SwordReliquaryOverlay>
                 ),
               );
             },
+            // Uses the actual sword PNG from assets/images/ via rank.assetPath
             child: SwordEmblem(
               rank: rank,
               size: 176,
@@ -514,7 +511,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
     final cx = size.width / 2;
     final bodyRect = Rect.fromLTWH(20, 74, size.width - 40, size.height - 88);
 
-    // Forge glow underneath
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(cx, size.height - 10),
@@ -527,7 +523,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
         ),
     );
 
-    // Chest body (chamfered iron + bronze trim)
     final bodyRRect = RRect.fromRectAndCorners(
       bodyRect,
       bottomLeft: const Radius.circular(18),
@@ -550,7 +545,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
         ..strokeWidth = 3,
     );
 
-    // Vertical iron straps + rivets
     for (final xOff in [-56.0, 56.0]) {
       final strap = Rect.fromLTWH(cx + xOff - 8, 74, 16, bodyRect.height);
       canvas.drawRect(strap, Paint()..color = const Color(0xFF394452));
@@ -563,7 +557,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
       }
     }
 
-    // Glowing cracks leaking from the seam
     final crackPaint = Paint()
       ..color = glowColor.withAlpha(
         (90 + crackIntensity * 165).round().clamp(0, 255),
@@ -580,7 +573,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
       ..lineTo(cx + 20, 134);
     canvas.drawPath(crackPath, crackPaint);
 
-    // Center lock emblem
     canvas.drawCircle(
       Offset(cx, 78),
       15,
@@ -595,7 +587,6 @@ class _ForgedReliquaryPainter extends CustomPainter {
         ..strokeWidth = 2.4,
     );
 
-    // Lifting domed lid
     canvas.save();
     canvas.translate(0, lidLift);
     final lidRect = Rect.fromLTWH(14, 24, size.width - 28, 56);
@@ -652,7 +643,6 @@ class _ReliquaryBurstPainter extends CustomPainter {
     final c = Offset(size.width / 2, size.height * 0.45);
     final rayColor = isEternal ? AppColors.gold : accent;
 
-    // Brief shatter flash
     if (!revealed && breakProgress > 0.65) {
       final flash = ((breakProgress - 0.65) / 0.35).clamp(0.0, 1.0);
       canvas.drawRect(
@@ -661,7 +651,6 @@ class _ReliquaryBurstPainter extends CustomPainter {
       );
     }
 
-    // Radial light rays + Eternal golden halo
     final p = revealed
         ? (1.0 - revealProgress * 0.45).clamp(0.35, 1.0)
         : breakProgress.clamp(0.0, 1.0);
@@ -670,7 +659,8 @@ class _ReliquaryBurstPainter extends CustomPainter {
     for (int i = 0; i < rays; i++) {
       final angle = (i / rays) * math.pi * 2 + (revealProgress * 0.22);
       final len = maxR * (0.45 + 0.55 * p);
-      final end = Offset(c.dx + math.cos(angle) * len, c.dy + math.sin(angle) * len);
+      final end =
+          Offset(c.dx + math.cos(angle) * len, c.dy + math.sin(angle) * len);
       canvas.drawLine(
         c,
         end,
@@ -692,7 +682,6 @@ class _ReliquaryBurstPainter extends CustomPainter {
       );
     }
 
-    // Floating embers / sparks
     final sparkP = revealed
         ? Curves.easeOutCubic.transform(revealProgress.clamp(0.0, 1.0))
         : breakProgress.clamp(0.0, 1.0);
@@ -702,7 +691,8 @@ class _ReliquaryBurstPainter extends CustomPainter {
       final angle = (i / count) * math.pi * 2;
       final speed = i.isEven ? 1.0 : 0.68;
       final r = 28.0 + maxR * 0.85 * sparkP * speed;
-      final pos = Offset(c.dx + math.cos(angle) * r, c.dy + math.sin(angle) * r);
+      final pos =
+          Offset(c.dx + math.cos(angle) * r, c.dy + math.sin(angle) * r);
       final col = isEternal || i % 3 == 0 ? AppColors.gold : accent;
       canvas.drawCircle(
         pos,
