@@ -77,8 +77,20 @@ class SettingsScreen extends StatelessWidget {
                 );
                 return;
               }
-              await state.updateParentEmail(ctrl.text);
-              if (ctx.mounted) Navigator.of(ctx).pop();
+              final savedRemote = await state.updateParentEmail(ctrl.text);
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop();
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      savedRemote
+                          ? 'Parent email saved to your account.'
+                          : 'Saved locally — will sync to your account when online.',
+                    ),
+                  ),
+                );
+              }
             },
             child: const Text('Save'),
           ),
@@ -559,14 +571,18 @@ class SettingsScreen extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      width: 56,
-                      height: 56,
+                      width: 64,
+                      height: 64,
                       decoration: BoxDecoration(
                         color: segTrack,
                         shape: BoxShape.circle,
                       ),
                       child: Center(
-                        child: SwordEmblem(rank: eval.currentRank, size: 42),
+                        child: SwordEmblem(
+                          rank: eval.currentRank,
+                          size: 52,
+                          scale: 1.38,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
