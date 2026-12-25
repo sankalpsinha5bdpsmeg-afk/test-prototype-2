@@ -2,10 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/services/sword_engine.dart';
 
-/// Displays the copyrighted Riodart sword PNG artwork untouched, tilted
-/// diagonally (+45° clockwise so the tip points upper-right) and enlarged
-/// to fill its square slot cleanly.
-/// Optional Y-axis spins rotate the sword around its own diagonal blade axis.
+/// Displays the actual Riodart sword PNG artwork (via rank.assetPath),
+/// tilted diagonally (+45° clockwise so the tip points upper-right) and
+/// enlarged to fill its square slot cleanly.
 class SwordEmblem extends StatefulWidget {
   final SwordRank rank;
   final double size;
