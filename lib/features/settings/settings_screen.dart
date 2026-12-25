@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
+import 'package:riodart/features/settings/app_blocker_screen.dart';
 import 'package:riodart/models/study_models.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
@@ -529,6 +530,7 @@ class SettingsScreen extends StatelessWidget {
     final displayName = state.account.displayName.isNotEmpty
         ? state.account.displayName
         : 'Scholar';
+    final blockedCount = state.selectedBlockedPackages.length;
 
     return SafeArea(
       bottom: false,
@@ -604,6 +606,32 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 22),
+
+          // APP BLOCKER (Moved from IDNFLS into Settings)
+          const _IosSectionHeader('App Blocker'),
+          _IosGroupedCard(
+            rows: [
+              _IosNavRow(
+                icon: Icons.shield_rounded,
+                badgeColor: const Color(0xFFE45740),
+                title: 'Blocked Apps',
+                trailingText: state.canEditBlockedApps
+                    ? '$blockedCount selected'
+                    : 'Locked ($blockedCount)',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AppBlockerScreen(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _IosSectionFooter(
+            state.canEditBlockedApps
+                ? 'Choose apps to lock during focus blocks. Changes lock automatically while a session runs.'
+                : 'A focus session is active, so app selections are locked until the session ends.',
+          ),
+
           const _IosSectionHeader('Focus & Pomodoro'),
           _IosGroupedCard(
             rows: [
@@ -636,6 +664,7 @@ class SettingsScreen extends StatelessWidget {
                 ? 'Active session locked at ${state.formatDurationCompact(state.totalSessionPlannedSeconds)} total. Changes apply when your next session starts.'
                 : 'Next session: ${state.nextSessionPlannedMinutes}m total (${state.currentStudyBlockMinutes}m focus / ${state.currentBreakBlockMinutes}m break). Breaks are excluded from focus stats.',
           ),
+
           const _IosSectionHeader('Appearance'),
           Material(
             color: surface,
@@ -713,6 +742,7 @@ class SettingsScreen extends StatelessWidget {
           const _IosSectionFooter(
             'Follows your device mode by default. Home screen icon swaps automatically when leaving Riodart.',
           ),
+
           const _IosSectionHeader('Account & Privacy'),
           _IosGroupedCard(
             rows: [
@@ -732,7 +762,7 @@ class SettingsScreen extends StatelessWidget {
                 },
               ),
               _IosNavRow(
-                icon: Icons.shield_rounded,
+                icon: Icons.mark_email_read_rounded,
                 badgeColor: const Color(0xFFE45740),
                 title: "Parent's Email",
                 subtitle: state.account.parentEmail.isNotEmpty
@@ -743,8 +773,9 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
           const _IosSectionFooter(
-            'Parent email is linked to your Emergency Stop QR code alert.',
+            'Parent email receives your 6-digit Emergency Stop verification code.',
           ),
+
           const _IosSectionHeader('Dashboard'),
           _IosGroupedCard(
             rows: [
@@ -783,6 +814,7 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 22),
+
           const _IosSectionHeader('Permissions & Sync'),
           _IosGroupedCard(
             rows: [
@@ -809,6 +841,13 @@ class SettingsScreen extends StatelessWidget {
                 onTap: state.requestAccessibilityAccess,
               ),
               _IosNavRow(
+                icon: Icons.notifications_active_rounded,
+                badgeColor: const Color(0xFFFF375F),
+                title: 'Notifications',
+                trailingText: state.hasNotificationPermission ? 'On' : 'Off',
+                onTap: state.requestNotificationAccess,
+              ),
+              _IosNavRow(
                 icon: Icons.cloud_upload_rounded,
                 badgeColor: const Color(0xFF007AFF),
                 title: 'Sync Focus Sessions',
@@ -827,6 +866,7 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+
           Material(
             color: surface,
             borderRadius: BorderRadius.circular(16),
