@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/features/idnfls/screens/interactive_labs_screen.dart';
+import 'package:riodart/features/idnfls/screens/study_game_studio_screen.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/widgets/ad_widgets.dart';
 
@@ -36,6 +37,12 @@ class _IdnflsScreenState extends State<IdnflsScreen> {
   void _openLab(LabType lab) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => InteractiveLabScreen(lab: lab)),
+    );
+  }
+
+  void _openGameStudio() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const StudyGameStudioScreen()),
     );
   }
 
@@ -114,19 +121,77 @@ class _IdnflsScreenState extends State<IdnflsScreen> {
                   ),
                 ),
                 Text(
-                  'Interactive learning simulations, visual math & app lock.',
+                  'Interactive learning games, simulations & app lock.',
                   style: TextStyle(fontSize: 12.5, color: muted),
                 ),
                 const SizedBox(height: 14),
 
-                // INTERACTIVE LEARNING SECTION
+                // Topic / Study Notes -> 4 Interactive Games Studio
+                Material(
+                  color: accent.withAlpha(isDark ? 34 : 22),
+                  borderRadius: BorderRadius.circular(20),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _openGameStudio,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.sports_esports_rounded,
+                              color: isDark
+                                  ? const Color(0xFF0A1B16)
+                                  : Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Create Games from Your Notes',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Type a topic or upload .txt / .md notes to play Match Sprint, Cloze Blitz, Flashflip & Speed Quiz.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: muted,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // STEM Interactive Labs
                 const Text(
-                  'Interactive Learning',
+                  'Interactive Learning Labs',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Physics simulations, virtual experiments, visual mathematics & interactive exploration.',
+                  'Physics simulations, virtual experiments & visual math.',
                   style: TextStyle(fontSize: 12, color: muted),
                 ),
                 const SizedBox(height: 10),
@@ -161,15 +226,15 @@ class _IdnflsScreenState extends State<IdnflsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
 
-                // Ad placements across IDNFLS
+                // Unclipped Native & Banner Ads
                 const RiodartNativeAd(templateType: TemplateType.medium),
                 const SizedBox(height: 10),
                 const RiodartBannerAd(),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
 
-                // APP BLOCKER SECTION
+                // App Blocker Section
                 Row(
                   children: [
                     const Expanded(
@@ -233,38 +298,50 @@ class _IdnflsScreenState extends State<IdnflsScreen> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          state.hasAccessibilityPermission
-                              ? Icons.verified_user_rounded
-                              : Icons.warning_amber_rounded,
-                          color: state.hasAccessibilityPermission
-                              ? accent
-                              : AppColors.amber,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            state.hasAccessibilityPermission
-                                ? 'Accessibility Blocker Active'
-                                : 'Enable Accessibility to block apps',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
+                        Row(
+                          children: [
+                            Icon(
+                              state.hasAccessibilityPermission
+                                  ? Icons.verified_user_rounded
+                                  : Icons.warning_amber_rounded,
+                              color: state.hasAccessibilityPermission
+                                  ? accent
+                                  : AppColors.amber,
                             ),
-                          ),
-                        ),
-                        if (!state.hasAccessibilityPermission)
-                          FilledButton(
-                            onPressed: state.requestAccessibilityAccess,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 36),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                state.hasAccessibilityPermission
+                                    ? 'Accessibility Blocker Active'
+                                    : 'Enable Accessibility to block apps',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
                             ),
-                            child: const Text('Enable'),
+                            if (!state.hasAccessibilityPermission)
+                              FilledButton(
+                                onPressed: state.requestAccessibilityAccess,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                ),
+                                child: const Text('Enable'),
+                              ),
+                          ],
+                        ),
+                        if (!state.hasAccessibilityPermission) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Android 13+ tip: If greyed out ("Restricted setting"), open Settings → Apps → Riodart → ⋮ → Allow restricted settings.',
+                            style: TextStyle(fontSize: 11.5, color: muted),
                           ),
+                        ],
                       ],
                     ),
                   ),
