@@ -45,6 +45,14 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  static Future<bool> hasNotificationPermission() async {
+    try {
+      return await _ch.invokeMethod<bool>('hasNotificationPermission') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<bool> requestNotificationPermission() async {
     try {
       return await _ch.invokeMethod<bool>('requestNotificationPermission') ??
@@ -54,9 +62,38 @@ class NativeBridge {
     }
   }
 
+  static Future<void> showBreakNotification({
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await _ch.invokeMethod<void>('showBreakNotification', {
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> scheduleDailySwordReminder({
+    required String title,
+    required String body,
+    int hour = 19,
+    int minute = 0,
+  }) async {
+    try {
+      await _ch.invokeMethod<void>('scheduleDailySwordReminder', {
+        'title': title,
+        'body': body,
+        'hour': hour,
+        'minute': minute,
+      });
+    } catch (_) {}
+  }
+
   static Future<PickedTextMaterial?> pickTextMaterial() async {
     try {
-      final raw = await _ch.invokeMapMethod<String, dynamic>('pickTextMaterial');
+      final raw =
+          await _ch.invokeMapMethod<String, dynamic>('pickTextMaterial');
       if (raw == null) return null;
       final content = raw['content']?.toString() ?? '';
       if (content.trim().isEmpty) return null;
