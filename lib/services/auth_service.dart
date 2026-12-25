@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -219,6 +220,7 @@ class AuthService {
     return res == null ? null : JsonMap.from(res);
   }
 
+  /// Note: birth_year keeps a safe fallback (2008) in case the DB column is NOT NULL.
   static Future<void> upsertOnboarding({
     required String userId,
     required String heardFrom,
@@ -313,10 +315,69 @@ class AuthService {
         .toList();
   }
 
+  // ===== Server-Side Emergency Stop (never stores or logs codes) =====
+
+  static String extractEdgeStatus(dynamic data) {
+    if (data is Map) {
+      return data['status']?.toString() ?? '';
+    }
+    if (data is String && data.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(data);
+        if (decoded is Map) return decoded['status']?.toString() ?? '';
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  static Future<String> sendEmergencyStopCode(String parentEmail) async {
+    final res = await client.functions.invoke(
+      'emergency-stop',
+      body: {
+        'action': 'send',
+        'parentEmail': parentEmail.trim(),
+      },
+    );
+    return extractEdgeStatus(res.data);
+  }
+
+  static Future<String> verifyEmergencyStopCode(String code) async {
+    final res = await client.functions.invoke(
+      'emergency-stop',
+      body: {
+        'action': 'verify',
+        'code': code.trim(),
+      },
+    );
+    return extractEdgeStatus(res.data);
+  }
+
+  static Future<int> fetchForceExitsLeft() async {
+    final res = await client.rpc('force_exits_left');
+    return (res as num).toInt();
+  }
+
+  static Future<int> useForceExit({
+    required String id,
+    DateTime? usedAtUtc,
+  }) async {
+    final JsonMap params = {'p_id': id};
+    if (usedAtUtc != null) {
+      params['p_used_at'] = usedAtUtc.toUtc().toIso8601String();
+    }
+    final res = await client.rpc('use_force_exit', params: params);
+    return (res as num).toInt();
+  }
+
   static String friendlyError(Object e) {
     if (e is FormatException) return e.message;
     if (e is AuthException) return e.message;
     if (e is PostgrestException) return e.message;
+    if (e is FunctionException) {
+      final st = extractEdgeStatus(e.details);
+      if (st.isNotEmpty) return st;
+      return e.reasonPhrase ?? 'Server error. Please try again.';
+    }
     final msg = e.toString().replaceFirst('Exception: ', '');
     if (msg.contains('SocketException') || msg.contains('Failed host lookup')) {
       return 'No internet connection. Check your network and try again.';
