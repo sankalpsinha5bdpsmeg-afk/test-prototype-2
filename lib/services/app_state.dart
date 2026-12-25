@@ -11,6 +11,15 @@ import 'package:riodart/services/auth_service.dart';
 import 'package:riodart/services/native_bridge.dart';
 import 'package:riodart/services/sword_engine.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+typedef StringIntMap = Map<String, int>;
+typedef StringBoolMap = Map<String, bool>;
+typedef StringList = List<String>;
+typedef FocusLedgerList = List<FocusSessionEntry>;
+typedef TaskList = List<StudyTask>;
+typedef LectureList = List<SavedLecture>;
+typedef SegmentList = List<PomodoroSegment>;
+
 enum AppDestination { dashboard, idnfls, youtube, leaderboard, settings }
 
 enum TimerOverlayMode { hidden, pill, card, fullscreen }
@@ -63,9 +72,9 @@ class PomodoroSegment {
 
   int get totalSeconds => minutes * 60;
 
-  Map<String, dynamic> toMap() => {'isBreak': isBreak, 'minutes': minutes};
+  JsonMap toMap() => {'isBreak': isBreak, 'minutes': minutes};
 
-  factory PomodoroSegment.fromMap(Map<String, dynamic> m) => PomodoroSegment(
+  factory PomodoroSegment.fromMap(JsonMap m) => PomodoroSegment(
         isBreak: m['isBreak'] as bool? ?? false,
         minutes: (m['minutes'] as num?)?.toInt() ?? 25,
       );
@@ -88,12 +97,14 @@ class SavedLecture {
   final String link;
   final String title;
   final String subject;
+  final String thumbnailUrl;
 
   const SavedLecture({
     required this.id,
     required this.link,
     required this.title,
     required this.subject,
+    this.thumbnailUrl = '',
   });
 }
 
@@ -119,7 +130,7 @@ class AppState extends ChangeNotifier {
   String _k(String name) =>
       _activeUserId.isEmpty ? 'anon_$name' : 'u_${_activeUserId}_$name';
 
-  // Global device appearance (defaults to system mode)
+  // Appearance (defaults to system mode)
   AppThemePreference themePreference = AppThemePreference.system;
   AppDestination currentDestination = AppDestination.dashboard;
 
@@ -134,30 +145,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  bool isDarkForContext(BuildContext context) {
-    if (themePreference == AppThemePreference.dark) return true;
-    if (themePreference == AppThemePreference.light) return false;
-    return MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-  }
-
   // Auth & Onboarding
   bool isAuthenticated = false;
   bool hasCompletedOnboarding = false;
-  bool isBusy = false;
   UserAccount account = const UserAccount();
 
   String onboardingHeardFrom = '';
   String onboardingBirthDob = '';
   int onboardingBirthYear = 2008;
-  List<String> onboardingExams = [];
+  StringList onboardingExams = [];
   String onboardingFrequency = '';
   String onboardingSingleGo = '';
-  List<String> onboardingDistractions = [];
+  StringList onboardingDistractions = [];
   String onboardingPhoneUsage = '';
   int dailyGoalHours = 2;
-  StudyPlanType studyPlan = StudyPlanType.focusAchiever;
+  StudyPlanType studyPlan = StudyPlanType.focusDeveloper;
 
-  // Read-only server stats + local unsynced delta
+  // Server stats (read-only) + local ledger
   int _remoteFocusSeconds = 0;
   int _remoteCompletedBlocks = 0;
   int totalStudySeconds = 0;
@@ -165,52 +169,64 @@ class AppState extends ChangeNotifier {
   int selectedDayIndex = 6;
   DashboardSettings settings = const DashboardSettings();
 
-  final Map<String, int> _dailyFocusSeconds = {};
-  final Map<String, int> _dailySessions = {};
-  final Map<String, bool> _dailyCleanFocus = {};
-  final Map<String, int> _dailyTotalScreenMs = {};
-  final Map<String, int> _dailyDistractingMs = {};
-  final List<FocusSessionEntry> _sessionLedger = [];
+  final StringIntMap _dailyFocusSeconds = {};
+  final StringIntMap _dailySessions = {};
+  final StringBoolMap _dailyCleanFocus = {};
+  final StringIntMap _dailyTotalScreenMs = {};
+  final StringIntMap _dailyDistractingMs = {};
+  final StringIntMap _weeklyDistractingMsHistory = {};
+  final FocusLedgerList _sessionLedger = [];
 
   // Leaderboard
-  List<LeaderboardRow> leaderboard = [];
+  LeaderboardList leaderboard = [];
   bool isLeaderboardLoading = false;
   String? leaderboardError;
 
-  // Native permissions, blocker & apps (defaults to EMPTY / 0 selected!)
+  // Native permissions & app blocker (0 selected by default; locked during active sessions)
   bool hasUsagePermission = false;
   bool hasOverlayPermission = false;
   bool hasAccessibilityPermission = false;
   String lastForegroundPackage = '';
   bool isScreenTimeLoading = false;
   bool isLoadingApps = false;
-  List<String> selectedBlockedPackages = [];
-  List<InstalledAppEntry> installedApps = [];
+  StringList selectedBlockedPackages = [];
+  InstalledAppList installedApps = [];
 
-  // Background-safe Pomodoro state
+  bool get canEditBlockedApps => !isTimerRunning;
+
+  // Continuous multi-block Pomodoro state (default 2x: Focus -> Break -> Focus)
   TimerOverlayMode overlayMode = TimerOverlayMode.pill;
   bool isTimerRunning = false;
-  List<PomodoroSegment> activeSegments = const [
-    PomodoroSegment(isBreak: false, minutes: 40),
+  SegmentList activeSegments = const [
+    PomodoroSegment(isBreak: false, minutes: 25),
+    PomodoroSegment(isBreak: true, minutes: 5),
+    PomodoroSegment(isBreak: false, minutes: 25),
   ];
   int currentSegmentIndex = 0;
-  int segmentRemainingSeconds = 40 * 60;
+  int segmentRemainingSeconds = 25 * 60;
   DateTime? sessionStartTime;
   int activeSegmentStartEpochMs = 0;
   int activeSegmentEndEpochMs = 0;
   int _unsavedTicks = 0;
   Timer? _ticker;
 
-  // Focus music & user lists
+  // Offline synthesized ambient audio
   String selectedFocusMusic = AppConstants.focusMusicTracks.first;
   bool isFocusMusicPlaying = false;
-  final List<StudyTask> tasks = [];
-  final List<SavedLecture> lectures = [];
+  double focusAudioVolume = 0.65;
+
+  final TaskList tasks = [];
+  final LectureList lectures = [];
 
   static const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
   String _dateKey(DateTime dt) =>
       '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  String _weekKey(DateTime dt) {
+    final monday = dt.subtract(Duration(days: dt.weekday - 1));
+    return _dateKey(DateTime(monday.year, monday.month, monday.day));
+  }
 
   String _todayKey() => _dateKey(DateTime.now());
 
@@ -246,7 +262,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _pushBlockerConfig({required bool enabled}) async {
     try {
-      await _blocker.setBlockedPackages(List<String>.from(selectedBlockedPackages));
+      await _blocker.setBlockedPackages(StringList.from(selectedBlockedPackages));
       await _blocker.setBlockingEnabled(enabled);
     } catch (_) {}
   }
@@ -282,7 +298,7 @@ class AppState extends ChangeNotifier {
         await refreshPermissionsAndScreenTime();
       }
     } catch (_) {
-      _configureDefaultPomodoro(blockCount: 1);
+      _configureDefaultPomodoro(blockCount: 2);
     } finally {
       if (!_initCompleter.isCompleted) _initCompleter.complete();
       _safeNotify();
@@ -291,6 +307,8 @@ class AppState extends ChangeNotifier {
 
   void _clearInMemoryUserData() {
     _stopRunningInternals();
+    unawaited(NativeBridge.stopFocusAudio());
+    isFocusMusicPlaying = false;
     _activeUserId = '';
     isAuthenticated = false;
     hasCompletedOnboarding = false;
@@ -304,7 +322,7 @@ class AppState extends ChangeNotifier {
     onboardingDistractions = [];
     onboardingPhoneUsage = '';
     dailyGoalHours = 2;
-    studyPlan = StudyPlanType.focusAchiever;
+    studyPlan = StudyPlanType.focusDeveloper;
     _remoteFocusSeconds = 0;
     _remoteCompletedBlocks = 0;
     totalStudySeconds = 0;
@@ -316,6 +334,7 @@ class AppState extends ChangeNotifier {
     _dailyCleanFocus.clear();
     _dailyTotalScreenMs.clear();
     _dailyDistractingMs.clear();
+    _weeklyDistractingMsHistory.clear();
     _sessionLedger.clear();
     leaderboard = [];
     leaderboardError = null;
@@ -323,7 +342,7 @@ class AppState extends ChangeNotifier {
     tasks.clear();
     lectures.clear();
     currentDestination = AppDestination.dashboard;
-    _configureDefaultPomodoro(blockCount: 1);
+    _configureDefaultPomodoro(blockCount: 2);
     unawaited(_pushBlockerConfig(enabled: false));
   }
 
@@ -333,7 +352,6 @@ class AppState extends ChangeNotifier {
     isAuthenticated = true;
 
     final provider = user.appMetadata['provider']?.toString() ?? '';
-    final isGoogle = provider == 'google';
     final metaName = (user.userMetadata?['full_name'] ??
             user.userMetadata?['name'] ??
             user.userMetadata?['display_name'] ??
@@ -348,7 +366,7 @@ class AppState extends ChangeNotifier {
           ? metaName.substring(0, math.min(24, metaName.length))
           : '',
       isSignedIn: true,
-      isGoogleAuth: isGoogle,
+      isGoogleAuth: provider == 'google',
     );
 
     await _loadUserFromDisk();
@@ -384,9 +402,7 @@ class AppState extends ChangeNotifier {
         onboardingBirthYear =
             (ob['birth_year'] as num?)?.toInt() ?? onboardingBirthYear;
         final ex = ob['exams'];
-        if (ex is List) {
-          onboardingExams = ex.map((e) => e.toString()).toList();
-        }
+        if (ex is List) onboardingExams = ex.map((e) => e.toString()).toList();
         onboardingFrequency =
             ob['study_frequency'] as String? ?? onboardingFrequency;
         onboardingSingleGo =
@@ -417,7 +433,7 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Strictly enforces non-overlapping, <= 7 days old, no future end, 1..14400s
+  /// Strictly excludes breaks, prevents overlap, <= 7 days old, no future end, 1..14400s
   void _recordFocusSession({
     required DateTime startUtc,
     required DateTime endUtc,
@@ -432,7 +448,6 @@ class AppState extends ChangeNotifier {
     if (clampedEnd.isBefore(earliest)) return;
     if (clampedStart.isBefore(earliest)) clampedStart = earliest;
 
-    // Prevent overlap against existing ledger entries
     for (final existing in _sessionLedger) {
       if (existing.userId != _activeUserId) continue;
       if (clampedStart.isBefore(existing.endedAtUtc) &&
@@ -461,11 +476,9 @@ class AppState extends ChangeNotifier {
         _activeUserId.isEmpty) return;
     _syncingSessions = true;
     try {
-      final nowUtc = DateTime.now().toUtc();
-      final cutoff = nowUtc.subtract(const Duration(days: 7));
-      // Drop un-syncable entries older than 7 days
-      _sessionLedger.removeWhere(
-          (e) => !e.synced && e.startedAtUtc.isBefore(cutoff));
+      final cutoff = DateTime.now().toUtc().subtract(const Duration(days: 7));
+      _sessionLedger
+          .removeWhere((e) => !e.synced && e.startedAtUtc.isBefore(cutoff));
 
       final pending = _sessionLedger
           .where((e) => !e.synced && e.userId == _activeUserId)
@@ -520,14 +533,15 @@ class AppState extends ChangeNotifier {
     required String birthDob,
     required String currentClass,
     required String board,
-    required List<String> exams,
+    required StringList exams,
     required String studyFrequency,
     required String singleGoDuration,
-    required List<String> distractions,
+    required StringList distractions,
     required String phoneUsage,
     required int dailyStudyHours,
     required StudyPlanType plan,
     required String parentEmail,
+    StringList? initialBlockedPackages,
   }) async {
     final cleanName = displayName.trim();
     final birthYear = parseBirthYearFromDob(birthDob);
@@ -536,13 +550,16 @@ class AppState extends ChangeNotifier {
     onboardingHeardFrom = heardFrom;
     onboardingBirthDob = birthDob.trim();
     onboardingBirthYear = birthYear;
-    onboardingExams = List<String>.from(exams);
+    onboardingExams = StringList.from(exams);
     onboardingFrequency = studyFrequency;
     onboardingSingleGo = singleGoDuration;
-    onboardingDistractions = List<String>.from(distractions);
+    onboardingDistractions = StringList.from(distractions);
     onboardingPhoneUsage = phoneUsage;
     dailyGoalHours = dailyStudyHours.clamp(1, 24);
     studyPlan = plan;
+    if (initialBlockedPackages != null) {
+      selectedBlockedPackages = StringList.from(initialBlockedPackages);
+    }
 
     account = account.copyWith(
       displayName: cleanName,
@@ -553,7 +570,8 @@ class AppState extends ChangeNotifier {
       parentEmail: parentEmail.trim(),
     );
 
-    _configureDefaultPomodoro(blockCount: 1);
+    _configureDefaultPomodoro(blockCount: 2);
+    await _pushBlockerConfig(enabled: false);
     await _saveUserToDisk();
 
     if (AuthService.isInitialized && _activeUserId.isNotEmpty) {
@@ -656,6 +674,14 @@ class AppState extends ChangeNotifier {
   PomodoroSegment get currentSegment =>
       activeSegments[currentSegmentIndex.clamp(0, activeSegments.length - 1)];
 
+  int get sessionElapsedBeforeCurrentSegmentSeconds {
+    int sum = 0;
+    for (int i = 0; i < currentSegmentIndex && i < activeSegments.length; i++) {
+      sum += activeSegments[i].totalSeconds;
+    }
+    return sum;
+  }
+
   int get totalSessionPlannedSeconds =>
       activeSegments.fold(0, (acc, seg) => acc + seg.totalSeconds);
 
@@ -667,16 +693,22 @@ class AppState extends ChangeNotifier {
     return sum;
   }
 
+  int get totalSessionFocusOnlySeconds => activeSegments
+      .where((s) => !s.isBreak)
+      .fold(0, (acc, seg) => acc + seg.totalSeconds);
+
   double get overallTimelineProgress {
     final total = totalSessionPlannedSeconds;
     if (total <= 0) return 0.0;
-    return ((total - totalSessionRemainingSeconds) / total).clamp(0.0, 1.0);
+    return ((total - totalSessionRemainingSeconds) / total)
+        .clamp(0.0, 1.0)
+        .toDouble();
   }
 
   double get timerProgress {
     final total = currentSegment.totalSeconds;
     if (total <= 0) return 0.0;
-    return (segmentRemainingSeconds / total).clamp(0.0, 1.0);
+    return (segmentRemainingSeconds / total).clamp(0.0, 1.0).toDouble();
   }
 
   String get currentPhaseLabel {
@@ -690,15 +722,12 @@ class AppState extends ChangeNotifier {
     }
     if (currentSegment.isBreak) return 'Break · ${currentSegment.minutes}m';
     return totalStudies > 1
-        ? 'Study $studyIndex/$totalStudies'
+        ? 'Focus $studyIndex of $totalStudies'
         : (isTimerRunning ? 'Deep Focus' : studyPlan.displayName);
   }
 
   int get totalCompletedSessions =>
       _dailySessions.values.fold(0, (a, b) => a + b);
-
-  int get daysWithTwoPlusSessions =>
-      _dailySessions.values.where((c) => c >= 2).length;
 
   int get currentStreak => _computeCurrentStreak(DateTime.now());
 
@@ -710,22 +739,33 @@ class AppState extends ChangeNotifier {
             .toSet(),
       );
 
-  int get violationFreeStreak => _computeBestStreak(
-        _dailyCleanFocus.entries
-            .where((e) => e.value && (_dailySessions[e.key] ?? 0) > 0)
-            .map((e) => e.key)
-            .toSet(),
-      );
-
-  int get activeDaysLast30 {
-    final now = DateTime.now();
-    int count = 0;
-    for (int i = 0; i < 30; i++) {
-      final k = _dateKey(now.subtract(Duration(days: i)));
-      if ((_dailyFocusSeconds[k] ?? 0) >= 60 || (_dailySessions[k] ?? 0) > 0) {
-        count++;
+  /// Eternal Sword Requirement 2: distinct calendar weeks with consistent study activity
+  int get consistentStudyWeeksCount {
+    final weeks = <String>{};
+    for (final k in {..._dailyFocusSeconds.keys, ..._dailySessions.keys}) {
+      if ((_dailySessions[k] ?? 0) > 0 || (_dailyFocusSeconds[k] ?? 0) >= 60) {
+        final dt = DateTime.tryParse(k);
+        if (dt != null) weeks.add(_weekKey(dt));
       }
     }
+    return weeks.length;
+  }
+
+  /// Eternal Sword Requirement 3: weeks with distracting-app usage strictly below 9 hours
+  int get lowDistractionWeeksCount {
+    if (_weeklyDistractingMsHistory.isEmpty) return 0;
+    const limitMs = 9 * 3600 * 1000;
+    int count = 0;
+    final currentWeek = _weekKey(DateTime.now());
+    _weeklyDistractingMsHistory.forEach((wk, ms) {
+      if (wk != currentWeek && ms < limitMs) {
+        count++;
+      } else if (wk == currentWeek &&
+          ms < limitMs &&
+          DateTime.now().weekday == 7) {
+        count++;
+      }
+    });
     return count;
   }
 
@@ -738,7 +778,8 @@ class AppState extends ChangeNotifier {
       if ((_dailySessions[k] ?? 0) >= 3) threeBonus++;
     }
     return SwordEngine.computeXp(
-      totalCompletedSessions: math.max(totalCompletedSessions, displayedCompletedBlocks),
+      totalCompletedSessions:
+          math.max(totalCompletedSessions, displayedCompletedBlocks),
       dailyGoalsMetCount: goalsMet,
       threeSessionBonusDays: threeBonus,
       sevenDayMilestones: bestFocusStreak ~/ 7,
@@ -748,14 +789,9 @@ class AppState extends ChangeNotifier {
 
   SwordEvaluation get swordEvaluation => SwordEngine.evaluate(
         totalFocusHours: totalStudyHours,
-        daysWithTwoPlusSessions: daysWithTwoPlusSessions,
-        bestFocusStreak: bestFocusStreak,
-        currentFocusStreak: currentStreak,
-        bestCleanFocusStreak: violationFreeStreak,
-        consecutiveWeeksUnder10hDistracting: 0,
-        activeDaysLast30: activeDaysLast30,
+        consistentStudyWeeks: consistentStudyWeeksCount,
+        weeksUnder9hDistracting: lowDistractionWeeksCount,
         totalXp: totalXp,
-        hasUsagePermission: hasUsagePermission,
       );
 
   int _computeCurrentStreak(DateTime now) {
@@ -836,14 +872,14 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  DayStudyStats get selectedDay =>
-      weeklyStats[selectedDayIndex.clamp(0, weeklyStats.length - 1)];
-
   int get selectedDayFocusSeconds {
     final date =
         DateTime.now().subtract(Duration(days: 6 - selectedDayIndex.clamp(0, 6)));
     return _dailyFocusSeconds[_dateKey(date)] ?? 0;
   }
+
+  int get todayTotalScreenSeconds =>
+      (_dailyTotalScreenMs[_todayKey()] ?? 0) ~/ 1000;
 
   String formatDurationCompact(int seconds) {
     if (seconds <= 0) return '0m';
@@ -869,7 +905,15 @@ class AppState extends ChangeNotifier {
     return hrs == '00' ? '$mins:$secs' : '$hrs:$mins:$secs';
   }
 
-  void _configureDefaultPomodoro({int blockCount = 1}) {
+  String get formattedTotalRemaining {
+    final rem = totalSessionRemainingSeconds;
+    final hrs = rem ~/ 3600;
+    final mins = ((rem % 3600) ~/ 60).toString().padLeft(2, '0');
+    final secs = (rem % 60).toString().padLeft(2, '0');
+    return hrs > 0 ? '$hrs:$mins:$secs' : '$mins:$secs';
+  }
+
+  void _configureDefaultPomodoro({int blockCount = 2}) {
     final s = currentStudyBlockMinutes;
     final b = currentBreakBlockMinutes;
     final segs = <PomodoroSegment>[];
@@ -888,23 +932,22 @@ class AppState extends ChangeNotifier {
   }
 
   void selectPomodoroBlockCount(int count) {
-    _stopRunningInternals();
+    if (isTimerRunning) return;
     _configureDefaultPomodoro(blockCount: count.clamp(1, 3));
     _saveUserToDisk();
     _safeNotify();
   }
 
-  void selectCustomShortPomodoro(int minutes) {
+  void startQuickSprint(int minutes) {
     _stopRunningInternals();
-    final clamped = minutes.clamp(5, 180);
-    activeSegments = [PomodoroSegment(isBreak: false, minutes: clamped)];
+    final mins = minutes.clamp(5, 60);
+    activeSegments = [PomodoroSegment(isBreak: false, minutes: mins)];
     currentSegmentIndex = 0;
-    segmentRemainingSeconds = clamped * 60;
-    sessionStartTime = null;
-    activeSegmentStartEpochMs = 0;
-    activeSegmentEndEpochMs = 0;
-    _saveUserToDisk();
-    _safeNotify();
+    segmentRemainingSeconds = mins * 60;
+    sessionStartTime = DateTime.now();
+    overlayMode = TimerOverlayMode.card;
+    currentDestination = AppDestination.dashboard;
+    unawaited(toggleTimerRunning());
   }
 
   Future<void> refreshPermissionsAndScreenTime() async {
@@ -925,12 +968,21 @@ class AppState extends ChangeNotifier {
       _safeNotify();
       final days =
           await NativeBridge.getDailyScreenTime(selectedBlockedPackages);
+      final weekAgg = <String, int>{};
       for (final d in days) {
         if (d.dateKey.isNotEmpty) {
           _dailyTotalScreenMs[d.dateKey] = d.totalMs;
           _dailyDistractingMs[d.dateKey] = d.distractingMs;
+          final dt = DateTime.tryParse(d.dateKey);
+          if (dt != null) {
+            final wk = _weekKey(dt);
+            weekAgg[wk] = (weekAgg[wk] ?? 0) + d.distractingMs;
+          }
         }
       }
+      weekAgg.forEach((wk, ms) {
+        _weeklyDistractingMsHistory[wk] = ms;
+      });
       isScreenTimeLoading = false;
     }
     _safeNotify();
@@ -956,7 +1008,9 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  Future<void> toggleBlockedPackage(String pkg) async {
+  /// Strictly locked while any session (focus or break inside a session) is active!
+  Future<bool> toggleBlockedPackage(String pkg) async {
+    if (!canEditBlockedApps) return false;
     if (selectedBlockedPackages.contains(pkg)) {
       selectedBlockedPackages.remove(pkg);
     } else {
@@ -964,8 +1018,9 @@ class AppState extends ChangeNotifier {
     }
     _safeNotify();
     await _saveUserToDisk();
-    await _pushBlockerConfig(enabled: _shouldBlockNow);
+    await _pushBlockerConfig(enabled: false);
     await refreshPermissionsAndScreenTime();
+    return true;
   }
 
   Future<void> reconcileBackgroundTimer() async {
@@ -1037,7 +1092,7 @@ class AppState extends ChangeNotifier {
                 finishedEnd + currentSegment.totalSeconds * 1000;
           } else {
             _stopRunningInternals();
-            _configureDefaultPomodoro(blockCount: 1);
+            _configureDefaultPomodoro(blockCount: 2);
             break;
           }
         }
@@ -1059,7 +1114,8 @@ class AppState extends ChangeNotifier {
     if (_activeUserId.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      hasCompletedOnboarding = prefs.getBool(_k('hasCompletedOnboarding')) ?? false;
+      hasCompletedOnboarding =
+          prefs.getBool(_k('hasCompletedOnboarding')) ?? false;
       onboardingHeardFrom = prefs.getString(_k('onboardingHeardFrom')) ?? '';
       onboardingBirthDob = prefs.getString(_k('onboardingBirthDob')) ?? '';
       onboardingBirthYear = prefs.getInt(_k('onboardingBirthYear')) ?? 2008;
@@ -1070,17 +1126,20 @@ class AppState extends ChangeNotifier {
           prefs.getStringList(_k('onboardingDistractions')) ?? [];
       onboardingPhoneUsage = prefs.getString(_k('onboardingPhoneUsage')) ?? '';
       dailyGoalHours = prefs.getInt(_k('dailyGoalHours')) ?? 2;
-      final planIdx = prefs.getInt(_k('studyPlanIndex')) ?? 2;
+      final planIdx = prefs.getInt(_k('studyPlanIndex')) ?? 1;
       studyPlan = StudyPlanType
           .values[planIdx.clamp(0, StudyPlanType.values.length - 1)];
       completedStudyBlocksTotal =
           prefs.getInt(_k('completedStudyBlocksTotal')) ?? 0;
       totalStudySeconds = prefs.getInt(_k('totalStudySeconds')) ?? 0;
+      selectedFocusMusic = prefs.getString(_k('selectedFocusMusic')) ??
+          AppConstants.focusMusicTracks.first;
+      focusAudioVolume = prefs.getDouble(_k('focusAudioVolume')) ?? 0.65;
 
       final acctJson = prefs.getString(_k('userAccount'));
       if (acctJson != null) {
         final stored = UserAccount.fromMap(
-          Map<String, dynamic>.from(jsonDecode(acctJson) as Map),
+          JsonMap.from(jsonDecode(acctJson) as Map),
         );
         account = stored.copyWith(
           userId: _activeUserId,
@@ -1089,14 +1148,14 @@ class AppState extends ChangeNotifier {
         );
       }
 
-      // Versioned v2 key: starts strictly EMPTY (0 selected) unless user picks apps!
+      // Defaults strictly empty (0 selected) unless user picks apps!
       selectedBlockedPackages =
           prefs.getStringList(_k('selectedBlockedPackages_v2')) ?? [];
       await _pushBlockerConfig(enabled: false);
 
       final settingsJson = prefs.getString(_k('dashboardSettings'));
       if (settingsJson != null) {
-        final s = jsonDecode(settingsJson) as Map<String, dynamic>;
+        final s = JsonMap.from(jsonDecode(settingsJson) as Map);
         settings = DashboardSettings(
           showStatsBanner: s['showStatsBanner'] as bool? ?? true,
           showWeeklyOverview: s['showWeeklyOverview'] as bool? ?? true,
@@ -1105,23 +1164,22 @@ class AppState extends ChangeNotifier {
         );
       }
 
-      final focusJson = prefs.getString(_k('dailyFocusSeconds'));
-      if (focusJson != null) {
-        final d = jsonDecode(focusJson) as Map<String, dynamic>;
-        _dailyFocusSeconds
+      void loadIntMap(String key, StringIntMap target) {
+        final raw = prefs.getString(_k(key));
+        if (raw == null) return;
+        final d = JsonMap.from(jsonDecode(raw) as Map);
+        target
           ..clear()
           ..addAll(d.map((k, v) => MapEntry(k, (v as num).toInt())));
       }
-      final sessionsJson = prefs.getString(_k('dailySessions'));
-      if (sessionsJson != null) {
-        final d = jsonDecode(sessionsJson) as Map<String, dynamic>;
-        _dailySessions
-          ..clear()
-          ..addAll(d.map((k, v) => MapEntry(k, (v as num).toInt())));
-      }
+
+      loadIntMap('dailyFocusSeconds', _dailyFocusSeconds);
+      loadIntMap('dailySessions', _dailySessions);
+      loadIntMap('weeklyDistractingMsHistory', _weeklyDistractingMsHistory);
+
       final cleanJson = prefs.getString(_k('dailyCleanFocus'));
       if (cleanJson != null) {
-        final d = jsonDecode(cleanJson) as Map<String, dynamic>;
+        final d = JsonMap.from(jsonDecode(cleanJson) as Map);
         _dailyCleanFocus
           ..clear()
           ..addAll(d.map((k, v) => MapEntry(k, v as bool)));
@@ -1131,8 +1189,8 @@ class AppState extends ChangeNotifier {
         final d = jsonDecode(ledgerJson) as List<dynamic>;
         _sessionLedger
           ..clear()
-          ..addAll(d.map((e) => FocusSessionEntry.fromLocalMap(
-              Map<String, dynamic>.from(e as Map))));
+          ..addAll(d.map((e) =>
+              FocusSessionEntry.fromLocalMap(JsonMap.from(e as Map))));
       }
       final tasksJson = prefs.getString(_k('studyTasks'));
       if (tasksJson != null) {
@@ -1140,7 +1198,7 @@ class AppState extends ChangeNotifier {
         tasks
           ..clear()
           ..addAll(d.map((e) {
-            final m = e as Map<String, dynamic>;
+            final m = JsonMap.from(e as Map);
             return StudyTask(
               id: m['id'] as String,
               title: m['title'] as String,
@@ -1154,12 +1212,13 @@ class AppState extends ChangeNotifier {
         lectures
           ..clear()
           ..addAll(d.map((e) {
-            final m = e as Map<String, dynamic>;
+            final m = JsonMap.from(e as Map);
             return SavedLecture(
               id: m['id'] as String,
               link: m['link'] as String? ?? '',
               title: m['title'] as String? ?? 'Study Video',
               subject: m['subject'] as String? ?? '',
+              thumbnailUrl: m['thumbnailUrl'] as String? ?? '',
             );
           }));
       }
@@ -1167,13 +1226,11 @@ class AppState extends ChangeNotifier {
       final segsJson = prefs.getString(_k('activeSegments'));
       if (segsJson != null) {
         final d = jsonDecode(segsJson) as List<dynamic>;
-        activeSegments = d
-            .map((e) =>
-                PomodoroSegment.fromMap(Map<String, dynamic>.from(e as Map)))
-            .toList();
+        activeSegments =
+            d.map((e) => PomodoroSegment.fromMap(JsonMap.from(e as Map))).toList();
       }
       if (activeSegments.isEmpty) {
-        _configureDefaultPomodoro(blockCount: 1);
+        _configureDefaultPomodoro(blockCount: 2);
       } else {
         currentSegmentIndex = (prefs.getInt(_k('currentSegmentIndex')) ?? 0)
             .clamp(0, activeSegments.length - 1);
@@ -1190,7 +1247,7 @@ class AppState extends ChangeNotifier {
         await reconcileBackgroundTimer();
       }
     } catch (_) {
-      _configureDefaultPomodoro(blockCount: 1);
+      _configureDefaultPomodoro(blockCount: 2);
     }
   }
 
@@ -1214,6 +1271,8 @@ class AppState extends ChangeNotifier {
       await prefs.setInt(
           _k('completedStudyBlocksTotal'), completedStudyBlocksTotal);
       await prefs.setInt(_k('totalStudySeconds'), totalStudySeconds);
+      await prefs.setString(_k('selectedFocusMusic'), selectedFocusMusic);
+      await prefs.setDouble(_k('focusAudioVolume'), focusAudioVolume);
       await prefs.setStringList(
           _k('selectedBlockedPackages_v2'), selectedBlockedPackages);
       await prefs.setString(
@@ -1230,6 +1289,8 @@ class AppState extends ChangeNotifier {
       await prefs.setString(_k('dailySessions'), jsonEncode(_dailySessions));
       await prefs.setString(
           _k('dailyCleanFocus'), jsonEncode(_dailyCleanFocus));
+      await prefs.setString(_k('weeklyDistractingMsHistory'),
+          jsonEncode(_weeklyDistractingMsHistory));
       await prefs.setString(
         _k('focusSessionLedger'),
         jsonEncode(_sessionLedger.map((e) => e.toLocalMap()).toList()),
@@ -1249,6 +1310,7 @@ class AppState extends ChangeNotifier {
                   'link': l.link,
                   'title': l.title,
                   'subject': l.subject,
+                  'thumbnailUrl': l.thumbnailUrl,
                 })
             .toList()),
       );
@@ -1274,15 +1336,25 @@ class AppState extends ChangeNotifier {
       NativeBridge.hideOverlay();
       return;
     }
+    final segTotal = currentSegment.totalSeconds;
+    final totalPlanned = totalSessionPlannedSeconds;
+    final elapsedBefore = sessionElapsedBeforeCurrentSegmentSeconds;
+
     NativeBridge.startTimerService(
       endEpochMs: activeSegmentEndEpochMs,
       label: currentPhaseLabel,
       isBreak: currentSegment.isBreak,
+      segTotalSec: segTotal,
+      sessionTotalSec: totalPlanned,
+      sessionElapsedBeforeSec: elapsedBefore,
     );
     if (settings.enableSystemOverlay && hasOverlayPermission) {
       NativeBridge.showOverlay(
         endEpochMs: activeSegmentEndEpochMs,
         isBreak: currentSegment.isBreak,
+        segTotalSec: segTotal,
+        sessionTotalSec: totalPlanned,
+        sessionElapsedBeforeSec: elapsedBefore,
       );
     }
   }
@@ -1310,6 +1382,7 @@ class AppState extends ChangeNotifier {
       if (delta <= 0 && remMs > 0) return;
 
       final today = _todayKey();
+      // Break time is strictly EXCLUDED from focus time
       if (!currentSegment.isBreak && delta > 0) {
         totalStudySeconds += delta;
         _dailyFocusSeconds[today] = (_dailyFocusSeconds[today] ?? 0) + delta;
@@ -1328,14 +1401,17 @@ class AppState extends ChangeNotifier {
                   activeSegmentStartEpochMs,
                   isUtc: true,
                 ),
-                endUtc: DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true),
+                endUtc: DateTime.fromMillisecondsSinceEpoch(
+                  activeSegmentEndEpochMs,
+                  isUtc: true,
+                ),
                 completed: true,
               );
             }
             final violated = activeSegmentStartEpochMs > 0
                 ? await NativeBridge.wasBlockedAppOpened(
                     startMs: activeSegmentStartEpochMs,
-                    endMs: nowMs,
+                    endMs: activeSegmentEndEpochMs,
                     blockedPackages: selectedBlockedPackages,
                   )
                 : false;
@@ -1346,6 +1422,7 @@ class AppState extends ChangeNotifier {
             }
             unawaited(syncPendingSessions());
           }
+          // Seamlessly advance Focus -> Break -> Focus across entire session!
           if (currentSegmentIndex + 1 < activeSegments.length) {
             currentSegmentIndex++;
             segmentRemainingSeconds = currentSegment.totalSeconds;
@@ -1355,7 +1432,7 @@ class AppState extends ChangeNotifier {
             _syncNativeTimerAndOverlay();
           } else {
             _stopRunningInternals();
-            _configureDefaultPomodoro(blockCount: 1);
+            _configureDefaultPomodoro(blockCount: 2);
             await _saveUserToDisk();
             await refreshPermissionsAndScreenTime();
             _safeNotify();
@@ -1401,7 +1478,7 @@ class AppState extends ChangeNotifier {
       overlayMode = TimerOverlayMode.card;
     }
     if (segmentRemainingSeconds <= 0) {
-      _configureDefaultPomodoro(blockCount: 1);
+      _configureDefaultPomodoro(blockCount: 2);
     }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -1410,22 +1487,16 @@ class AppState extends ChangeNotifier {
     activeSegmentEndEpochMs = nowMs + (segmentRemainingSeconds * 1000);
     isTimerRunning = true;
 
+    if (selectedFocusMusic != 'Silent Mode' && !isFocusMusicPlaying) {
+      isFocusMusicPlaying = true;
+      unawaited(NativeBridge.playFocusAudio(
+          track: selectedFocusMusic, volume: focusAudioVolume));
+    }
+
     _syncNativeTimerAndOverlay();
     _startTickerLoop();
     await _saveUserToDisk();
     _safeNotify();
-  }
-
-  void startQuickSprint(int minutes) {
-    _stopRunningInternals();
-    final mins = minutes.clamp(5, 60);
-    activeSegments = [PomodoroSegment(isBreak: false, minutes: mins)];
-    currentSegmentIndex = 0;
-    segmentRemainingSeconds = mins * 60;
-    sessionStartTime = DateTime.now();
-    overlayMode = TimerOverlayMode.card;
-    currentDestination = AppDestination.dashboard;
-    unawaited(toggleTimerRunning());
   }
 
   void addTwoMinutes() {
@@ -1451,7 +1522,9 @@ class AppState extends ChangeNotifier {
       unawaited(syncPendingSessions());
     }
     _stopRunningInternals();
-    _configureDefaultPomodoro(blockCount: 1);
+    unawaited(NativeBridge.stopFocusAudio());
+    isFocusMusicPlaying = false;
+    _configureDefaultPomodoro(blockCount: 2);
     overlayMode = TimerOverlayMode.pill;
     _saveUserToDisk();
     _safeNotify();
@@ -1459,14 +1532,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> resetAllProgress() async {
     _stopRunningInternals();
+    unawaited(NativeBridge.stopFocusAudio());
+    isFocusMusicPlaying = false;
     completedStudyBlocksTotal = 0;
     totalStudySeconds = 0;
     _dailyFocusSeconds.clear();
     _dailySessions.clear();
     _dailyCleanFocus.clear();
+    _weeklyDistractingMsHistory.clear();
     tasks.clear();
     lectures.clear();
-    _configureDefaultPomodoro(blockCount: 1);
+    _configureDefaultPomodoro(blockCount: 2);
     await _saveUserToDisk();
     _safeNotify();
   }
@@ -1481,21 +1557,12 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  void toggleExtraInfo() {
-    settings = settings.copyWith(showExtraInfo: !settings.showExtraInfo);
-    _saveUserToDisk();
-    _safeNotify();
-  }
-
   void updateSettings(DashboardSettings updated) {
     settings = updated;
     if (!updated.enableSystemOverlay) {
       NativeBridge.hideOverlay();
     } else if (isTimerRunning && hasOverlayPermission) {
-      NativeBridge.showOverlay(
-        endEpochMs: activeSegmentEndEpochMs,
-        isBreak: currentSegment.isBreak,
-      );
+      _syncNativeTimerAndOverlay();
     }
     _saveUserToDisk();
     _safeNotify();
@@ -1507,13 +1574,37 @@ class AppState extends ChangeNotifier {
   }
 
   void toggleFocusMusic() {
+    if (selectedFocusMusic == 'Silent Mode') {
+      selectedFocusMusic = 'Brown Noise';
+    }
     isFocusMusicPlaying = !isFocusMusicPlaying;
+    if (isFocusMusicPlaying) {
+      unawaited(NativeBridge.playFocusAudio(
+          track: selectedFocusMusic, volume: focusAudioVolume));
+    } else {
+      unawaited(NativeBridge.stopFocusAudio());
+    }
     _safeNotify();
   }
 
   void selectFocusMusic(String track) {
     selectedFocusMusic = track;
-    isFocusMusicPlaying = track != 'Silent Mode';
+    if (track == 'Silent Mode') {
+      isFocusMusicPlaying = false;
+      unawaited(NativeBridge.stopFocusAudio());
+    } else {
+      isFocusMusicPlaying = true;
+      unawaited(NativeBridge.playFocusAudio(
+          track: track, volume: focusAudioVolume));
+    }
+    _saveUserToDisk();
+    _safeNotify();
+  }
+
+  void setFocusAudioVolume(double vol) {
+    focusAudioVolume = vol.clamp(0.0, 1.0).toDouble();
+    unawaited(NativeBridge.setFocusAudioVolume(focusAudioVolume));
+    _saveUserToDisk();
     _safeNotify();
   }
 
@@ -1560,6 +1651,7 @@ class AppState extends ChangeNotifier {
     required String link,
     String title = '',
     String subject = '',
+    String thumbnailUrl = '',
   }) {
     final cleanLink = link.trim();
     if (cleanLink.isEmpty) return;
@@ -1568,6 +1660,7 @@ class AppState extends ChangeNotifier {
       link: cleanLink,
       title: title.trim().isNotEmpty ? title.trim() : cleanLink,
       subject: subject.trim(),
+      thumbnailUrl: thumbnailUrl.trim(),
     ));
     _saveUserToDisk();
     _safeNotify();
@@ -1584,6 +1677,7 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _authSub?.cancel();
     _ticker?.cancel();
+    unawaited(NativeBridge.stopFocusAudio());
     super.dispose();
   }
 }
