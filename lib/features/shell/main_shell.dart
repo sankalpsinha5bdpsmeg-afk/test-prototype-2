@@ -8,6 +8,7 @@ import 'package:riodart/features/dashboard/widgets/floating_timer_overlay.dart';
 import 'package:riodart/features/leaderboard/screens/leaderboard_screen.dart';
 import 'package:riodart/features/settings/settings_screen.dart';
 import 'package:riodart/features/youtube/screens/youtube_hub_screen.dart';
+import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
 
 class MainShell extends StatelessWidget {
@@ -15,7 +16,7 @@ class MainShell extends StatelessWidget {
 
   static const _items = <_NavItem>[
     _NavItem(AppDestination.dashboard, Icons.home_rounded, 'Home'),
-    _NavItem(AppDestination.idnfls, Icons.shield_rounded, 'Blocker'),
+    _NavItem(AppDestination.idnfls, Icons.science_rounded, 'IDNFLS'),
     _NavItem(AppDestination.youtube, Icons.play_lesson_rounded, 'Hub'),
     _NavItem(AppDestination.leaderboard, Icons.leaderboard_rounded, 'Ranks'),
     _NavItem(AppDestination.settings, Icons.tune_rounded, 'Settings'),
@@ -26,10 +27,9 @@ class MainShell extends StatelessWidget {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final barBg = isDark
-        ? AppColors.darkSurface.withAlpha(220)
-        : AppColors.lightSurface.withAlpha(232);
+        ? AppColors.darkSurface.withAlpha(228)
+        : AppColors.lightSurface.withAlpha(238);
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
@@ -66,11 +66,10 @@ class MainShell extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: barBg,
                       borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: border),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withAlpha(isDark ? 90 : 20),
-                          blurRadius: 22,
+                          color: Colors.black.withAlpha(isDark ? 105 : 24),
+                          blurRadius: 24,
                           offset: const Offset(0, 8),
                         ),
                       ],
@@ -84,10 +83,17 @@ class MainShell extends StatelessWidget {
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
                               HapticFeedback.selectionClick();
+                              final enteringIdnfls =
+                                  item.dest == AppDestination.idnfls &&
+                                      state.currentDestination !=
+                                          AppDestination.idnfls;
                               state.setDestination(item.dest);
+                              if (enteringIdnfls) {
+                                AdService.showInterstitialIfReady();
+                              }
                             },
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 220),
+                              duration: const Duration(milliseconds: 200),
                               curve: Curves.easeOutCubic,
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
