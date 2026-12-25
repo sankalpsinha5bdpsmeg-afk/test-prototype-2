@@ -186,7 +186,72 @@ class AuthService {
         .select('display_name, show_on_leaderboard')
         .eq('id', userId)
         .maybeSingle();
-    return res == null ? null : JsonMap.from(res);
+    final map = res == null ? null : JsonMap.from(res);
+
+    // Optional separate lookup so missing column never breaks profile loading
+    if (map != null) {
+      try {
+        final peRes = await client
+            .from('profiles')
+            .select('parent_email')
+            .eq('id', userId)
+            .maybeSingle();
+        final pe = peRes?['parent_email']?.toString().trim() ?? '';
+        if (pe.isNotEmpty) map['parent_email'] = pe;
+      } catch (_) {}
+    }
+    return map;
+  }
+
+  /// Reads parent_email saved in Supabase Auth user_metadata (persists across logins/reinstalls).
+  static Future<String> fetchUserMetadataParentEmail() async {
+    if (!_ready) return '';
+    final cached =
+        (currentUser?.userMetadata?['parent_email']?.toString() ?? '').trim();
+    if (isValidEmail(cached)) return cached;
+    try {
+      final res = await client.auth.getUser();
+      final fresh =
+          (res.user?.userMetadata?['parent_email']?.toString() ?? '').trim();
+      if (isValidEmail(fresh)) return fresh;
+    } catch (_) {}
+    return '';
+  }
+
+  /// Saves parent_email to Supabase Auth user_metadata (no schema change needed)
+  /// plus best-effort updates on onboarding/profiles if those columns exist.
+  static Future<bool> saveParentEmail({
+    required String userId,
+    required String parentEmail,
+  }) async {
+    final clean = parentEmail.trim();
+    if (!_ready || userId.isEmpty || !isValidEmail(clean)) return false;
+
+    bool savedAny = false;
+    try {
+      await client.auth.updateUser(
+        UserAttributes(data: {'parent_email': clean}),
+      );
+      savedAny = true;
+    } catch (_) {}
+
+    try {
+      await client
+          .from('onboarding')
+          .update({'parent_email': clean})
+          .eq('user_id', userId);
+      savedAny = true;
+    } catch (_) {}
+
+    try {
+      await client
+          .from('profiles')
+          .update({'parent_email': clean})
+          .eq('id', userId);
+      savedAny = true;
+    } catch (_) {}
+
+    return savedAny;
   }
 
   static Future<void> updateProfile({
@@ -278,6 +343,58 @@ class AuthService {
       totalFocusSeconds: (res['total_focus_seconds'] as num?)?.toInt() ?? 0,
       completedBlocks: (res['completed_blocks'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  /// Fetches recent focus sessions so Weekly Rhythm & 14-day chart populate after login/reinstall.
+  static Future<List<FocusSessionEntry>> fetchRecentFocusSessions(
+    String userId, {
+    int days = 28,
+  }) async {
+    if (!_ready || userId.isEmpty) return [];
+    final cutoff = DateTime.now().toUtc().subtract(Duration(days: days));
+    List<dynamic> rows;
+    try {
+      rows = await client
+          .from('focus_sessions')
+          .select('*')
+          .eq('user_id', userId)
+          .gte('started_at', cutoff.toIso8601String())
+          .order('started_at', ascending: false)
+          .limit(500);
+    } catch (_) {
+      rows = await client
+          .from('focus_sessions')
+          .select('*')
+          .eq('user_id', userId)
+          .limit(500);
+    }
+
+    final out = <FocusSessionEntry>[];
+    for (final raw in rows) {
+      if (raw is! Map) continue;
+      final m = JsonMap.from(raw);
+      final id = m['id']?.toString() ?? '';
+      final startedRaw = (m['started_at'] ??
+              m['started_at_utc'] ??
+              m['created_at'] ??
+              '')
+          .toString();
+      final started = DateTime.tryParse(startedRaw)?.toUtc();
+      final dur = (m['duration_seconds'] as num?)?.toInt() ??
+          (m['duration'] as num?)?.toInt() ??
+          0;
+      if (started == null || dur <= 0) continue;
+      if (started.isBefore(cutoff)) continue;
+      out.add(FocusSessionEntry(
+        id: id,
+        userId: userId,
+        startedAtUtc: started,
+        durationSeconds: dur.clamp(1, 14400),
+        completed: m['completed'] as bool? ?? true,
+        synced: true,
+      ));
+    }
+    return out;
   }
 
   static Future<StringSet> syncFocusSessions(
