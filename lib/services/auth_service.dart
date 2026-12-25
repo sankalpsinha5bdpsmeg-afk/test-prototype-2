@@ -249,6 +249,22 @@ class AuthService {
     );
   }
 
+  /// Partial update so users can switch Pomodoro level or daily goal anytime in Settings.
+  static Future<void> updateStudyPreferences({
+    required String userId,
+    int? studyPlan,
+    int? dailyGoalHours,
+  }) async {
+    if (!_ready || userId.isEmpty) return;
+    final JsonMap payload = {};
+    if (studyPlan != null) payload['study_plan'] = studyPlan.clamp(0, 2);
+    if (dailyGoalHours != null) {
+      payload['daily_goal_hours'] = dailyGoalHours.clamp(1, 24);
+    }
+    if (payload.isEmpty) return;
+    await client.from('onboarding').update(payload).eq('user_id', userId);
+  }
+
   /// Read-only user_stats table.
   static Future<RemoteStats?> fetchUserStats(String userId) async {
     if (!_ready || userId.isEmpty) return null;
