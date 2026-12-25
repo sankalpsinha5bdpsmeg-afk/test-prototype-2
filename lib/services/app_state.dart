@@ -154,6 +154,18 @@ class SavedLecture {
   });
 }
 
+class _TransitionCopy {
+  final String kind;
+  final String title;
+  final String body;
+
+  const _TransitionCopy({
+    required this.kind,
+    required this.title,
+    required this.body,
+  });
+}
+
 class AppState extends ChangeNotifier {
   static const int maxForceExitsPerMonth = 4;
 
@@ -275,6 +287,7 @@ class AppState extends ChangeNotifier {
   bool hasOverlayPermission = false;
   bool hasAccessibilityPermission = false;
   bool hasNotificationPermission = true;
+  bool hasExactAlarmPermission = true;
   String lastForegroundPackage = '';
   bool isScreenTimeLoading = false;
   bool isLoadingApps = false;
@@ -296,6 +309,7 @@ class AppState extends ChangeNotifier {
   DateTime? sessionStartTime;
   int activeSegmentStartEpochMs = 0;
   int activeSegmentEndEpochMs = 0;
+  String _sessionRunId = '';
   int _unsavedTicks = 0;
   Timer? _ticker;
 
@@ -421,9 +435,12 @@ class AppState extends ChangeNotifier {
           'You hold ${eval.currentRank.title}. Focus today to defend your #1 spot.';
     } else if (next.level == 10) {
       final et = eval.eternal;
-      final remH = math.max(0.0, EternalRequirements.targetHours - et.lifetimeHours);
-      final remW =
-          math.max(0, EternalRequirements.targetConsistentWeeks - et.consistentWeeks);
+      final remH =
+          math.max(0.0, EternalRequirements.targetHours - et.lifetimeHours);
+      final remW = math.max(
+        0,
+        EternalRequirements.targetConsistentWeeks - et.consistentWeeks,
+      );
       final remD = math.max(
         0,
         EternalRequirements.targetLowDistractionWeeks - et.lowDistractionWeeks,
@@ -446,6 +463,105 @@ class AppState extends ChangeNotifier {
       hour: 19,
       minute: 0,
     ));
+  }
+
+  String _phaseLabelForSegment(int idx) {
+    final clamped = idx.clamp(0, activeSegments.length - 1);
+    int studyIndex = 0;
+    int totalStudies = 0;
+    for (int i = 0; i < activeSegments.length; i++) {
+      if (!activeSegments[i].isBreak) {
+        totalStudies++;
+        if (i <= clamped) studyIndex++;
+      }
+    }
+    final seg = activeSegments[clamped];
+    if (seg.isBreak) return 'Break · ${seg.minutes}m';
+    return totalStudies > 1 ? 'Focus $studyIndex of $totalStudies' : 'Deep Focus';
+  }
+
+  _TransitionCopy _transitionCopyAfterSegment(int finishedIdx) {
+    final hasNext = finishedIdx + 1 < activeSegments.length;
+    if (!hasNext) {
+      final focusBlocks = activeSegments.where((s) => !s.isBreak).length;
+      final focusLabel = formatDurationCompact(totalSessionFocusOnlySeconds);
+      return _TransitionCopy(
+        kind: 'session_complete',
+        title: 'Session complete!',
+        body: focusBlocks > 1
+            ? 'Finished all $focusBlocks focus blocks ($focusLabel focused). Great discipline!'
+            : 'Finished your $focusLabel focus block. Nice work!',
+      );
+    }
+    final nextIdx = finishedIdx + 1;
+    final nextSeg = activeSegments[nextIdx];
+    final nextLabel = _phaseLabelForSegment(nextIdx);
+    if (nextSeg.isBreak) {
+      return _TransitionCopy(
+        kind: 'break_start',
+        title: 'Break started · ${nextSeg.minutes}m',
+        body:
+            'Great work! Rest your eyes — your next focus block starts automatically.',
+      );
+    }
+    return _TransitionCopy(
+      kind: 'focus_start',
+      title: 'Back to Focus · ${nextSeg.minutes}m',
+      body: 'Break is over! Starting $nextLabel. Blocked apps are locked.',
+    );
+  }
+
+  String _buildPhaseScheduleJson() {
+    if (_sessionRunId.isEmpty) {
+      _sessionRunId = AuthService.generateUuidV4();
+    }
+    final events = <JsonMap>[];
+    int cursorEndMs = activeSegmentEndEpochMs;
+    int elapsedAfterCurrent =
+        sessionElapsedBeforeCurrentSegmentSeconds + currentSegment.totalSeconds;
+
+    for (int i = currentSegmentIndex; i < activeSegments.length; i++) {
+      final copy = _transitionCopyAfterSegment(i);
+      final hasNext = i + 1 < activeSegments.length;
+      if (hasNext) {
+        final nextSeg = activeSegments[i + 1];
+        final nextEndMs = cursorEndMs + nextSeg.totalSeconds * 1000;
+        events.add({
+          'index': i,
+          'triggerAtMs': cursorEndMs,
+          'kind': copy.kind,
+          'title': copy.title,
+          'body': copy.body,
+          'nextLabel': _phaseLabelForSegment(i + 1),
+          'nextIsBreak': nextSeg.isBreak,
+          'nextSegTotalSec': nextSeg.totalSeconds,
+          'nextEndEpochMs': nextEndMs,
+          'nextElapsedBeforeSec': elapsedAfterCurrent,
+        });
+        cursorEndMs = nextEndMs;
+        elapsedAfterCurrent += nextSeg.totalSeconds;
+      } else {
+        events.add({
+          'index': i,
+          'triggerAtMs': cursorEndMs,
+          'kind': copy.kind,
+          'title': copy.title,
+          'body': copy.body,
+          'nextLabel': '',
+          'nextIsBreak': false,
+          'nextSegTotalSec': 0,
+          'nextEndEpochMs': 0,
+          'nextElapsedBeforeSec': elapsedAfterCurrent,
+        });
+      }
+    }
+
+    return jsonEncode({
+      'runId': _sessionRunId,
+      'overlayEnabled': settings.enableSystemOverlay,
+      'sessionTotalSec': totalSessionPlannedSeconds,
+      'events': events,
+    });
   }
 
   Future<void> _bootstrap() async {
@@ -642,7 +758,6 @@ class AppState extends ChangeNotifier {
     _syncingForceExits = true;
     try {
       final curMonth = indiaMonthKey(DateTime.now().toUtc());
-      // Drop entries older than 2 months only if already synced
       _forceExitLedger.removeWhere(
         (e) => e.synced && indiaMonthKey(e.usedAtUtc) != curMonth,
       );
@@ -664,7 +779,6 @@ class AppState extends ChangeNotifier {
             _serverForceExitsLeft = res;
           }
         } catch (_) {
-          // Still offline — keep queued for next sync
           break;
         }
       }
@@ -687,7 +801,7 @@ class AppState extends ChangeNotifier {
       _serverForceExitsLeft = left;
       await _saveUserToDisk();
     } catch (_) {
-      // Offline — keep last known server count + local ledger
+      // Offline — keep last known count + local ledger
     } finally {
       isForceExitLoading = false;
       _safeNotify();
@@ -695,8 +809,6 @@ class AppState extends ChangeNotifier {
     return forceExitsLeft;
   }
 
-  /// Attempts to consume 1 monthly Force Exit (4 per IST month).
-  /// Calls `completeEmergencyStop()` ONLY if allowed (`result != -1` or offline under 4).
   Future<ForceExitAttemptResult> attemptForceExit() async {
     final nowUtc = DateTime.now().toUtc();
     final newId = AuthService.generateUuidV4();
@@ -727,7 +839,7 @@ class AppState extends ChangeNotifier {
           usedOffline: false,
         );
       } catch (_) {
-        // Offline fallback: enforce local IST monthly limit of 4 and queue for server sync
+        // Offline fallback: enforce local IST monthly cap of 4 and queue for sync
       }
     }
 
@@ -747,7 +859,6 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// Strictly excludes breaks, prevents overlap, <= 7 days old, no future end, 1..14400s
   void _recordFocusSession({
     required DateTime startUtc,
     required DateTime endUtc,
@@ -998,7 +1109,6 @@ class AppState extends ChangeNotifier {
     _safeNotify();
   }
 
-  // Pomodoro level calculation helpers
   int studyMinutesForPlan(StudyPlanType plan) {
     final bonusSteps = displayedCompletedBlocks ~/ 3;
     return (plan.baseStudyMinutes + bonusSteps * 5).clamp(15, 60);
@@ -1311,6 +1421,7 @@ class AppState extends ChangeNotifier {
     sessionStartTime = null;
     activeSegmentStartEpochMs = 0;
     activeSegmentEndEpochMs = 0;
+    _sessionRunId = '';
   }
 
   Future<bool> selectPomodoroBlockCount(int count) async {
@@ -1341,6 +1452,7 @@ class AppState extends ChangeNotifier {
     hasUsagePermission = await NativeBridge.hasUsagePermission();
     hasOverlayPermission = await NativeBridge.hasOverlayPermission();
     hasNotificationPermission = await NativeBridge.hasNotificationPermission();
+    hasExactAlarmPermission = await NativeBridge.hasExactAlarmPermission();
 
     try {
       hasAccessibilityPermission = await _blocker.isAccessibilityEnabled();
@@ -1380,8 +1492,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> requestUsageAccess() => NativeBridge.openUsageSettings();
   Future<void> requestOverlayAccess() => NativeBridge.openOverlaySettings();
+  Future<void> requestExactAlarmAccess() =>
+      NativeBridge.openExactAlarmSettings();
+
   Future<void> requestNotificationAccess() async {
-    hasNotificationPermission = await NativeBridge.requestNotificationPermission();
+    hasNotificationPermission =
+        await NativeBridge.requestNotificationPermission();
     _safeNotify();
   }
 
@@ -1426,6 +1542,9 @@ class AppState extends ChangeNotifier {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final today = _todayKey();
       bool completedAny = false;
+      int? lastTransitionIdx;
+      _TransitionCopy? lastTransitionCopy;
+      String runIdAtEntry = _sessionRunId;
 
       while (isTimerRunning && activeSegmentEndEpochMs > 0) {
         final remMs = activeSegmentEndEpochMs - nowMs;
@@ -1440,6 +1559,7 @@ class AppState extends ChangeNotifier {
           segmentRemainingSeconds = newRemSec;
           break;
         } else {
+          final finishedIdx = currentSegmentIndex;
           final seg = currentSegment;
           if (!seg.isBreak) {
             final leftover = math.max(0, segmentRemainingSeconds);
@@ -1476,6 +1596,9 @@ class AppState extends ChangeNotifier {
             }
           }
 
+          lastTransitionIdx = finishedIdx;
+          lastTransitionCopy = _transitionCopyAfterSegment(finishedIdx);
+
           if (currentSegmentIndex + 1 < activeSegments.length) {
             final finishedEnd = activeSegmentEndEpochMs;
             currentSegmentIndex++;
@@ -1483,22 +1606,36 @@ class AppState extends ChangeNotifier {
             activeSegmentStartEpochMs = finishedEnd;
             activeSegmentEndEpochMs =
                 finishedEnd + currentSegment.totalSeconds * 1000;
-            if (currentSegment.isBreak && activeSegmentEndEpochMs > nowMs) {
-              unawaited(NativeBridge.showBreakNotification(
-                title: 'Break started · ${currentSegment.minutes}m',
-                body:
-                    'Nice focus block! Rest your eyes — next focus starts automatically.',
-              ));
-            }
           } else {
+            if (runIdAtEntry.isNotEmpty) {
+              await NativeBridge.firePhaseTransition(
+                runId: runIdAtEntry,
+                index: finishedIdx,
+                kind: lastTransitionCopy.kind,
+                title: lastTransitionCopy.title,
+                body: lastTransitionCopy.body,
+              );
+            }
             _stopRunningInternals();
             _configureDefaultPomodoro();
+            lastTransitionIdx = null;
             break;
           }
         }
       }
 
       if (isTimerRunning) {
+        if (lastTransitionIdx != null &&
+            lastTransitionCopy != null &&
+            runIdAtEntry.isNotEmpty) {
+          await NativeBridge.firePhaseTransition(
+            runId: runIdAtEntry,
+            index: lastTransitionIdx,
+            kind: lastTransitionCopy.kind,
+            title: lastTransitionCopy.title,
+            body: lastTransitionCopy.body,
+          );
+        }
         _startTickerLoop();
         _syncNativeTimerAndOverlay();
       }
@@ -1658,6 +1795,7 @@ class AppState extends ChangeNotifier {
           prefs.getInt(_k('activeSegmentStartEpochMs')) ?? 0;
       activeSegmentEndEpochMs =
           prefs.getInt(_k('activeSegmentEndEpochMs')) ?? 0;
+      _sessionRunId = prefs.getString(_k('sessionRunId')) ?? '';
 
       if (_lastCelebratedSwordLevel <= 0) {
         _checkSwordMilestone(seedOnly: true);
@@ -1756,6 +1894,7 @@ class AppState extends ChangeNotifier {
           _k('activeSegmentStartEpochMs'), activeSegmentStartEpochMs);
       await prefs.setInt(
           _k('activeSegmentEndEpochMs'), activeSegmentEndEpochMs);
+      await prefs.setString(_k('sessionRunId'), _sessionRunId);
     } catch (_) {}
   }
 
@@ -1764,6 +1903,7 @@ class AppState extends ChangeNotifier {
     if (!isTimerRunning || activeSegmentEndEpochMs <= 0) {
       NativeBridge.stopTimerService();
       NativeBridge.hideOverlay();
+      NativeBridge.cancelSessionAlarms();
       return;
     }
     final segTotal = currentSegment.totalSeconds;
@@ -1778,6 +1918,8 @@ class AppState extends ChangeNotifier {
       sessionTotalSec: totalPlanned,
       sessionElapsedBeforeSec: elapsedBefore,
     );
+    unawaited(NativeBridge.scheduleSessionAlarms(_buildPhaseScheduleJson()));
+
     if (settings.enableSystemOverlay && hasOverlayPermission) {
       NativeBridge.showOverlay(
         endEpochMs: activeSegmentEndEpochMs,
@@ -1794,8 +1936,10 @@ class AppState extends ChangeNotifier {
     isTimerRunning = false;
     activeSegmentStartEpochMs = 0;
     activeSegmentEndEpochMs = 0;
+    _sessionRunId = '';
     _handlingSegmentTransition = false;
     unawaited(_pushBlockerConfig(enabled: false));
+    NativeBridge.cancelSessionAlarms();
     NativeBridge.stopTimerService();
     NativeBridge.hideOverlay();
   }
@@ -1822,6 +1966,10 @@ class AppState extends ChangeNotifier {
       if (remMs <= 0) {
         _handlingSegmentTransition = true;
         try {
+          final finishedIdx = currentSegmentIndex;
+          final copy = _transitionCopyAfterSegment(finishedIdx);
+          final runId = _sessionRunId;
+
           if (!currentSegment.isBreak) {
             _dailySessions[today] = (_dailySessions[today] ?? 0) + 1;
             completedStudyBlocksTotal++;
@@ -1854,6 +2002,17 @@ class AppState extends ChangeNotifier {
             _scheduleSwordReminder();
             unawaited(syncPendingSessions());
           }
+
+          if (runId.isNotEmpty) {
+            await NativeBridge.firePhaseTransition(
+              runId: runId,
+              index: finishedIdx,
+              kind: copy.kind,
+              title: copy.title,
+              body: copy.body,
+            );
+          }
+
           if (currentSegmentIndex + 1 < activeSegments.length) {
             currentSegmentIndex++;
             segmentRemainingSeconds = currentSegment.totalSeconds;
@@ -1861,13 +2020,6 @@ class AppState extends ChangeNotifier {
             activeSegmentEndEpochMs =
                 nowMs + currentSegment.totalSeconds * 1000;
             _syncNativeTimerAndOverlay();
-            if (currentSegment.isBreak) {
-              unawaited(NativeBridge.showBreakNotification(
-                title: 'Break started · ${currentSegment.minutes}m',
-                body:
-                    'Great work! Take a short breather — your next focus block starts automatically.',
-              ));
-            }
           } else {
             _stopRunningInternals();
             _configureDefaultPomodoro();
@@ -1911,6 +2063,7 @@ class AppState extends ChangeNotifier {
 
     hasNotificationPermission =
         await NativeBridge.requestNotificationPermission();
+    hasExactAlarmPermission = await NativeBridge.hasExactAlarmPermission();
 
     if (overlayMode == TimerOverlayMode.hidden ||
         overlayMode == TimerOverlayMode.pill) {
@@ -1924,6 +2077,7 @@ class AppState extends ChangeNotifier {
     sessionStartTime ??= DateTime.now();
     activeSegmentStartEpochMs = nowMs;
     activeSegmentEndEpochMs = nowMs + (segmentRemainingSeconds * 1000);
+    _sessionRunId = AuthService.generateUuidV4();
     isTimerRunning = true;
 
     if (selectedFocusMusic != 'Silent Mode' && !isFocusMusicPlaying) {
@@ -1942,6 +2096,7 @@ class AppState extends ChangeNotifier {
     segmentRemainingSeconds += 120;
     if (isTimerRunning && activeSegmentEndEpochMs > 0) {
       activeSegmentEndEpochMs += 120000;
+      _sessionRunId = AuthService.generateUuidV4();
       _syncNativeTimerAndOverlay();
     }
     _saveUserToDisk();
@@ -2005,6 +2160,8 @@ class AppState extends ChangeNotifier {
       NativeBridge.hideOverlay();
     } else if (isTimerRunning && hasOverlayPermission) {
       _syncNativeTimerAndOverlay();
+    } else if (isTimerRunning) {
+      unawaited(NativeBridge.scheduleSessionAlarms(_buildPhaseScheduleJson()));
     }
     _saveUserToDisk();
     _safeNotify();
