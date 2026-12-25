@@ -77,8 +77,9 @@ class DashboardScreen extends StatelessWidget {
                     _ReqBar(
                       label: 'Consistent study weeks',
                       valueText: '${et.consistentWeeks} / 12 wks',
-                      progress:
-                          (et.consistentWeeks / 12.0).clamp(0.0, 1.0).toDouble(),
+                      progress: (et.consistentWeeks / 12.0)
+                          .clamp(0.0, 1.0)
+                          .toDouble(),
                       met: et.weeksMet,
                     ),
                     _ReqBar(
@@ -163,6 +164,9 @@ class DashboardScreen extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final surfaceAlt =
+        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
+    final divider = isDark ? AppColors.darkDivider : AppColors.lightDivider;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final eval = state.swordEvaluation;
@@ -170,6 +174,13 @@ class DashboardScreen extends StatelessWidget {
     final name = state.account.displayName.isNotEmpty
         ? state.account.displayName
         : 'Scholar';
+
+    final dayStats = state.selectedDayStats;
+    final double goalPct = state.dailyGoalHours <= 0
+        ? 0.0
+        : (dayStats.focusHours / state.dailyGoalHours)
+            .clamp(0.0, 1.0)
+            .toDouble();
 
     return SafeArea(
       bottom: false,
@@ -199,9 +210,13 @@ class DashboardScreen extends StatelessWidget {
                           letterSpacing: -0.4,
                         ),
                       ),
-                      Text(
-                        '${state.studyPlan.displayName} · Goal ${state.dailyGoalHours}h/day',
-                        style: TextStyle(fontSize: 12, color: muted),
+                      GestureDetector(
+                        onTap: () =>
+                            state.setDestination(AppDestination.settings),
+                        child: Text(
+                          '${state.studyPlan.displayName} · Goal ${state.dailyGoalHours}h/day ›',
+                          style: TextStyle(fontSize: 12, color: muted),
+                        ),
                       ),
                     ],
                   ),
@@ -233,7 +248,7 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // Borderless Hero Focus & Sword Card
+            // Borderless Hero Focus & Sword Card (spins once cleanly right after app load)
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -253,7 +268,11 @@ class DashboardScreen extends StatelessWidget {
                     onTap: () => _showSwordArsenal(context, state),
                     child: Row(
                       children: [
-                        SwordEmblem(rank: eval.currentRank, size: 66),
+                        SwordEmblem(
+                          rank: eval.currentRank,
+                          size: 66,
+                          spinOnLoad: true,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -391,9 +410,10 @@ class DashboardScreen extends StatelessWidget {
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: ChoiceChip(
-                              label: Text('${p.blockCount}× (${p.formulaLabel})'),
+                              label:
+                                  Text('${p.blockCount}× · ${p.totalMinutes}m'),
                               selected: sel,
-                              onSelected: state.isTimerRunning
+                              onSelected: state.hasSessionInProgress
                                   ? null
                                   : (_) => state
                                       .selectPomodoroBlockCount(p.blockCount),
@@ -401,7 +421,15 @@ class DashboardScreen extends StatelessWidget {
                           );
                         }),
                         ActionChip(
-                          avatar: const Icon(Icons.fullscreen_rounded, size: 16),
+                          avatar: const Icon(Icons.tune_rounded, size: 15),
+                          label: const Text('Levels'),
+                          onPressed: () =>
+                              state.setDestination(AppDestination.settings),
+                        ),
+                        const SizedBox(width: 8),
+                        ActionChip(
+                          avatar:
+                              const Icon(Icons.fullscreen_rounded, size: 16),
                           label: const Text('Zen Mode'),
                           onPressed: () =>
                               state.setOverlayMode(TimerOverlayMode.fullscreen),
@@ -414,7 +442,7 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 14),
 
-            // Weekly Rhythm
+            // Weekly Rhythm + Selected Day Detailed Stats
             if (s.showWeeklyOverview) ...[
               Card(
                 child: Padding(
@@ -450,6 +478,91 @@ class DashboardScreen extends StatelessWidget {
                         goalHours: state.dailyGoalHours,
                         onSelect: state.selectDay,
                       ),
+                      const SizedBox(height: 12),
+                      Divider(height: 0.5, thickness: 0.5, color: divider),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Text(
+                            state.selectedDayLabel,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (goalPct >= 1.0 ? AppColors.gold : accent)
+                                  .withAlpha(isDark ? 34 : 24),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              goalPct >= 1.0
+                                  ? 'Goal met'
+                                  : '${(goalPct * 100).round()}% of ${state.dailyGoalHours}h goal',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: goalPct >= 1.0 ? AppColors.gold : accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: goalPct,
+                          minHeight: 4.5,
+                          backgroundColor: surfaceAlt,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            goalPct >= 1.0 ? AppColors.gold : accent,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          _DayStatPill(
+                            label: 'Focus',
+                            value: state.formatHoursCompact(dayStats.focusHours),
+                            bg: surfaceAlt,
+                            muted: muted,
+                            valueColor: accent,
+                          ),
+                          const SizedBox(width: 6),
+                          _DayStatPill(
+                            label: 'Sessions',
+                            value: '${dayStats.completedSessions}',
+                            bg: surfaceAlt,
+                            muted: muted,
+                            valueColor: AppColors.amber,
+                          ),
+                          const SizedBox(width: 6),
+                          _DayStatPill(
+                            label: 'Screen',
+                            value: state
+                                .formatHoursCompact(dayStats.totalScreenHours),
+                            bg: surfaceAlt,
+                            muted: muted,
+                          ),
+                          const SizedBox(width: 6),
+                          _DayStatPill(
+                            label: 'Distract',
+                            value: state
+                                .formatHoursCompact(dayStats.distractingHours),
+                            bg: surfaceAlt,
+                            muted: muted,
+                            valueColor: AppColors.coral,
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -457,7 +570,7 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
 
-            // Stats Row (includes Today's full Screen Time!)
+            // Stats Summary Row
             if (s.showStatsBanner) ...[
               Row(
                 children: [
@@ -613,6 +726,7 @@ class DashboardScreen extends StatelessWidget {
                                   rank: rankEval.currentRank,
                                   size: 28,
                                   animate: false,
+                                  continuousSpin: r.isCurrentUser,
                                 ),
                               ],
                             ),
@@ -699,6 +813,56 @@ class DashboardScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayStatPill extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color bg;
+  final Color muted;
+  final Color? valueColor;
+
+  const _DayStatPill({
+    required this.label,
+    required this.value,
+    required this.bg,
+    required this.muted,
+    this.valueColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: valueColor,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: muted),
             ),
           ],
         ),
