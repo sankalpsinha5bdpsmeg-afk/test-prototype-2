@@ -91,7 +91,7 @@ class _PermissionsSetupScreenState extends State<PermissionsSetupScreen>
               ),
               const SizedBox(height: 6),
               Text(
-                'Your account details are already restored. Just enable the permissions below for tracking, alerts, and app locking.',
+                'Your account details are already restored. Just enable the permissions below for tracking, exact alarms, alerts, and app locking.',
                 style: TextStyle(fontSize: 14.5, color: muted, height: 1.4),
               ),
               const SizedBox(height: 24),
@@ -141,9 +141,21 @@ class _PermissionsSetupScreenState extends State<PermissionsSetupScreen>
                       icon: Icons.notifications_active_rounded,
                       title: 'Notifications',
                       subtitle:
-                          'Break start alerts, live timer bar & daily sword updates.',
+                          'Break start alerts, back-to-focus pings & daily sword updates.',
                       granted: state.hasNotificationPermission,
                       onGrant: state.requestNotificationAccess,
+                    ),
+                    _PermissionRow(
+                      surface: surface,
+                      accent: accent,
+                      muted: muted,
+                      isDark: isDark,
+                      icon: Icons.alarm_rounded,
+                      title: 'Alarms & Reminders',
+                      subtitle:
+                          'Fires exact break, back-to-focus & completion alerts while locked.',
+                      granted: state.hasExactAlarmPermission,
+                      onGrant: state.requestExactAlarmAccess,
                     ),
                     const SizedBox(height: 6),
                     Container(
