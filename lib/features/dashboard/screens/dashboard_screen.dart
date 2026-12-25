@@ -10,12 +10,44 @@ import 'package:riodart/widgets/premium_charts.dart';
 import 'package:riodart/widgets/riodart_logo.dart';
 import 'package:riodart/widgets/sword_emblem.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && mounted) {
+      final state = AppStateScope.of(context);
+      state.reconcileBackgroundTimer();
+      state.refreshPermissionsAndScreenTime();
+      state.syncPendingSessions();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   void _showSwordArsenal(BuildContext context, AppState state) {
     final eval = state.swordEvaluation;
     final et = eval.eternal;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -100,21 +132,49 @@ class DashboardScreen extends StatelessWidget {
                 : eval.totalFocusHours >= rank.requiredHours;
             return Card(
               margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: Opacity(
-                  opacity: unlocked ? 1.0 : 0.35,
-                  child: SwordEmblem(rank: rank, size: 48, animate: unlocked),
-                ),
-                title: Text(
-                  'Lv ${rank.level} · ${rank.name} (${rank.title})',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                subtitle: Text(rank.level == 10
-                    ? rank.perkSummary
-                    : '${rank.requiredHours.toInt()}h · ${rank.perkSummary}'),
-                trailing: Icon(
-                  unlocked ? Icons.verified_rounded : Icons.lock_outline_rounded,
-                  color: unlocked ? rank.accent : null,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Opacity(
+                      opacity: unlocked ? 1.0 : 0.35,
+                      child: SwordEmblem(
+                        rank: rank,
+                        size: 60,
+                        animate: unlocked,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Lv ${rank.level} · ${rank.name} (${rank.title})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            rank.level == 10
+                                ? rank.perkSummary
+                                : '${rank.requiredHours.toInt()}h · ${rank.perkSummary}',
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      unlocked
+                          ? Icons.verified_rounded
+                          : Icons.lock_outline_rounded,
+                      color: unlocked ? rank.accent : null,
+                    ),
+                  ],
                 ),
               ),
             );
@@ -181,6 +241,12 @@ class DashboardScreen extends StatelessWidget {
         : (dayStats.focusHours / state.dailyGoalHours)
             .clamp(0.0, 1.0)
             .toDouble();
+    final int goalPctRounded = (goalPct * 100).round();
+    final String goalBadgeText = goalPct >= 1.0
+        ? 'Goal met'
+        : (dayStats.focusHours > 0 && goalPctRounded == 0
+            ? '<1% of ${state.dailyGoalHours}h goal'
+            : '$goalPctRounded% of ${state.dailyGoalHours}h goal');
 
     return SafeArea(
       bottom: false,
@@ -248,7 +314,7 @@ class DashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // Borderless Hero Focus & Sword Card (spins once cleanly right after app load)
+            // Borderless Hero Focus & Sword Card (enlarged diagonal sword spinning once on load)
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -265,15 +331,17 @@ class DashboardScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () => _showSwordArsenal(context, state),
                     child: Row(
                       children: [
                         SwordEmblem(
                           rank: eval.currentRank,
-                          size: 66,
+                          size: 84,
                           spinOnLoad: true,
+                          scale: 1.42,
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,9 +570,7 @@ class DashboardScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
-                              goalPct >= 1.0
-                                  ? 'Goal met'
-                                  : '${(goalPct * 100).round()}% of ${state.dailyGoalHours}h goal',
+                              goalBadgeText,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
@@ -721,10 +787,10 @@ class DashboardScreen extends StatelessWidget {
                                     fontSize: 15,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 10),
                                 SwordEmblem(
                                   rank: rankEval.currentRank,
-                                  size: 28,
+                                  size: 40,
                                   animate: false,
                                   continuousSpin: r.isCurrentUser,
                                 ),
