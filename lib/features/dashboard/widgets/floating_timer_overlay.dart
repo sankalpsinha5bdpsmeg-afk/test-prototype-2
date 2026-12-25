@@ -2,61 +2,181 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
+import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
+
+/// Opens the Emergency Stop flow (Rewarded Ad -> Scannable Parent QR Code + PIN/Hold confirmation).
+void showRiodartEmergencyStopDialog(BuildContext context, AppState state) {
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _EmergencyStopDialog(
+      studentName: state.account.displayName.isNotEmpty
+          ? state.account.displayName
+          : 'Student',
+      parentEmail: state.account.parentEmail,
+      remainingText: state.formattedTotalRemaining,
+      onConfirmStop: () {
+        state.completeEmergencyStop();
+        Navigator.of(context).pop();
+      },
+    ),
+  );
+}
+
+class TotalSessionSegmentBar extends StatelessWidget {
+  final AppState state;
+  final double height;
+
+  const TotalSessionSegmentBar({
+    super.key,
+    required this.state,
+    this.height = 8,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final focusColor = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final trackColor =
+        isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurfaceElevated;
+    final segments = state.activeSegments;
+
+    return Row(
+      children: List.generate(segments.length, (i) {
+        final seg = segments[i];
+        final isActive = i == state.currentSegmentIndex;
+        final isDone = i < state.currentSegmentIndex;
+        final double fill = isDone
+            ? 1.0
+            : isActive
+                ? (1.0 - state.timerProgress).clamp(0.0, 1.0).toDouble()
+                : 0.0;
+        final color = seg.isBreak ? AppColors.coral : focusColor;
+
+        return Expanded(
+          flex: seg.minutes.clamp(1, 240),
+          child: Container(
+            height: height,
+            margin: EdgeInsets.only(right: i == segments.length - 1 ? 0 : 4),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: trackColor,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: fill,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
 
 class FloatingTimerOverlay extends StatelessWidget {
   const FloatingTimerOverlay({super.key});
-
-  void _showEmergencyStopDialog(BuildContext context, AppState state) {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _EmergencyStopDialog(
-        parentEmail: state.account.parentEmail,
-        onConfirmStop: () {
-          state.completeEmergencyStop();
-          Navigator.of(context).pop();
-        },
-      ),
-    );
-  }
 
   void _showMusicSheet(BuildContext context, AppState state) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 4, 20, 10),
-              child: Text(
-                'Ambient Focus Soundscape',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-            ...AppConstants.focusMusicTracks.map((track) {
-              final sel = state.selectedFocusMusic == track;
-              return ListTile(
-                leading: Icon(
-                  track == 'Silent Mode'
-                      ? Icons.volume_off_rounded
-                      : Icons.graphic_eq_rounded,
+      isScrollControlled: true,
+      builder: (ctx) => AnimatedBuilder(
+        animation: state,
+        builder: (_, __) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Ambient Focus Audio',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                 ),
-                title: Text(track),
-                trailing: sel ? const Icon(Icons.check_rounded) : null,
-                onTap: () {
-                  state.selectFocusMusic(track);
-                  Navigator.of(ctx).pop();
-                },
-              );
-            }),
-            const SizedBox(height: 10),
-          ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.volume_down_rounded, size: 20),
+                    Expanded(
+                      child: Slider(
+                        value: state.focusAudioVolume,
+                        onChanged: state.setFocusAudioVolume,
+                      ),
+                    ),
+                    const Icon(Icons.volume_up_rounded, size: 20),
+                  ],
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: AppConstants.focusMusicTracks.map((track) {
+                        final sel = state.selectedFocusMusic == track;
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            track == 'Silent Mode'
+                                ? Icons.volume_off_rounded
+                                : Icons.graphic_eq_rounded,
+                          ),
+                          title: Text(
+                            track,
+                            style: TextStyle(
+                              fontWeight:
+                                  sel ? FontWeight.w800 : FontWeight.w600,
+                            ),
+                          ),
+                          trailing:
+                              sel ? const Icon(Icons.check_rounded) : null,
+                          onTap: () => state.selectFocusMusic(track),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  void _showAddTargetDialog(BuildContext context, AppState state) {
+    final ctrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Target'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'e.g. Solve 10 problems'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              state.addTask(ctrl.text);
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Add'),
+          ),
+        ],
       ),
     );
   }
@@ -72,19 +192,24 @@ class FloatingTimerOverlay extends StatelessWidget {
         ? AppColors.coral
         : (isDark ? AppColors.darkMint : AppColors.lightTeal);
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final surfaceAlt =
+        isDark ? AppColors.darkSurfaceAlt : AppColors.lightSurfaceAlt;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
 
+    // WHOLE-SCREEN ZEN MODE TIMER (with Total Session Bar, Targets, Audio, Emergency Stop)
     if (mode == TimerOverlayMode.fullscreen) {
+      final totalPct = (state.overallTimelineProgress * 100).round();
       return Positioned.fill(
         child: Material(
           color: isDark ? AppColors.darkBg : AppColors.lightBg,
           child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-              child: Column(
-                children: [
-                  Row(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: Row(
                     children: [
                       IconButton(
                         onPressed: () =>
@@ -95,11 +220,10 @@ class FloatingTimerOverlay extends StatelessWidget {
                       const Spacer(),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
+                            horizontal: 13, vertical: 6),
                         decoration: BoxDecoration(
-                          color: accent.withAlpha(32),
+                          color: accent.withAlpha(isDark ? 34 : 24),
                           borderRadius: BorderRadius.circular(99),
-                          border: Border.all(color: accent.withAlpha(110)),
                         ),
                         child: Text(
                           state.currentPhaseLabel,
@@ -117,207 +241,385 @@ class FloatingTimerOverlay extends StatelessWidget {
                           state.isFocusMusicPlaying
                               ? Icons.music_note_rounded
                               : Icons.music_off_rounded,
+                          color: state.isFocusMusicPlaying ? accent : null,
                         ),
                       ),
                     ],
                   ),
-                  const Spacer(),
-                  SizedBox(
-                    width: 248,
-                    height: 248,
-                    child: CustomPaint(
-                      painter: _TimerArcPainter(
-                        progress: state.timerProgress,
-                        trackColor: border,
-                        activeColor: accent,
-                      ),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              state.formattedTimer,
-                              style: TextStyle(
-                                fontSize: 48,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -1.5,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                    children: [
+                      // Circular Timer Ring
+                      Center(
+                        child: SizedBox(
+                          width: 226,
+                          height: 226,
+                          child: CustomPaint(
+                            painter: _TimerArcPainter(
+                              progress: state.timerProgress,
+                              trackColor: surfaceAlt,
+                              activeColor: accent,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    state.formattedTimer,
+                                    style: const TextStyle(
+                                      fontSize: 46,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -1.6,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    state.selectedBlockedPackages.isEmpty
+                                        ? '0 apps blocked'
+                                        : '${state.selectedBlockedPackages.length} apps locked',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: muted,
+                                    ),
+                                  ),
                                 ],
-                                color: isDark
-                                    ? AppColors.darkTextPrimary
-                                    : AppColors.lightTextPrimary,
                               ),
                             ),
-                            const SizedBox(height: 6),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Multi-segment Total Session Bar Card
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: surface,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  'Total Session Progress',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  '$totalPct% · ${state.formattedTotalRemaining} left',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            TotalSessionSegmentBar(state: state, height: 10),
+                            const SizedBox(height: 8),
                             Text(
-                              state.selectedBlockedPackages.isEmpty
-                                  ? 'No apps blocked yet'
-                                  : '${state.selectedBlockedPackages.length} apps shielded',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: isDark
-                                    ? AppColors.darkTextSecondary
-                                    : AppColors.lightTextSecondary,
-                              ),
+                              'Focus counted: ${state.formatDurationCompact(state.totalSessionFocusOnlySeconds)} (breaks excluded)',
+                              style: TextStyle(fontSize: 11.5, color: muted),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: state.overallTimelineProgress,
-                      minHeight: 6,
-                      backgroundColor: border,
-                      valueColor: AlwaysStoppedAnimation<Color>(accent),
-                    ),
-                  ),
-                  const Spacer(),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: state.addTwoMinutes,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('+2m'),
+                      const SizedBox(height: 14),
+
+                      // Action Row
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: state.addTwoMinutes,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('+2 min'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: () {
+                                HapticFeedback.mediumImpact();
+                                state.toggleTimerRunning();
+                              },
+                              icon: Icon(
+                                state.isTimerRunning
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                              ),
+                              label:
+                                  Text(state.isTimerRunning ? 'Pause' : 'Start'),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 12),
-                      FilledButton.icon(
-                        onPressed: () {
-                          HapticFeedback.mediumImpact();
-                          state.toggleTimerRunning();
-                        },
-                        icon: Icon(
-                          state.isTimerRunning
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
+                      if (state.isTimerRunning) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor:
+                                AppColors.coral.withAlpha(isDark ? 34 : 20),
+                            foregroundColor: AppColors.coral,
+                          ),
+                          onPressed: () =>
+                              showRiodartEmergencyStopDialog(context, state),
+                          icon: const Icon(Icons.emergency_rounded, size: 18),
+                          label: const Text('Emergency Stop'),
                         ),
-                        label: Text(state.isTimerRunning ? 'Pause' : 'Start'),
+                      ],
+                      const SizedBox(height: 16),
+
+                      // Targets Right Inside Timer Screen
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+                        decoration: BoxDecoration(
+                          color: surface,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  'Session Targets',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  onPressed: () =>
+                                      _showAddTargetDialog(context, state),
+                                  icon: const Icon(
+                                      Icons.add_circle_outline_rounded,
+                                      size: 20),
+                                ),
+                              ],
+                            ),
+                            if (state.tasks.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Text(
+                                  'Tap + to pin targets for this study block.',
+                                  style:
+                                      TextStyle(fontSize: 12.5, color: muted),
+                                ),
+                              )
+                            else
+                              ...state.tasks.map(
+                                (t) => CheckboxListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  value: t.isCompleted,
+                                  onChanged: (_) => state.toggleTask(t.id),
+                                  title: Text(
+                                    t.title,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      decoration: t.isCompleted
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Quick Soundscape Pill
+                      InkWell(
+                        onTap: () => _showMusicSheet(context, state),
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          decoration: BoxDecoration(
+                            color: surface,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.headphones_rounded,
+                                  color: state.isFocusMusicPlaying
+                                      ? accent
+                                      : muted),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      state.selectedFocusMusic,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    Text(
+                                      state.isFocusMusicPlaying
+                                          ? 'Playing offline · tap to switch'
+                                          : 'Muted · tap to choose soundscape',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: state.toggleFocusMusic,
+                                icon: Icon(
+                                  state.isFocusMusicPlaying
+                                      ? Icons.pause_circle_filled_rounded
+                                      : Icons.play_circle_fill_rounded,
+                                  color: accent,
+                                  size: 28,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                  if (state.isTimerRunning) ...[
-                    const SizedBox(height: 14),
-                    TextButton.icon(
-                      onPressed: () => _showEmergencyStopDialog(context, state),
-                      icon: const Icon(Icons.emergency_rounded,
-                          color: AppColors.coral, size: 18),
-                      label: const Text(
-                        'Emergency Stop',
-                        style: TextStyle(
-                          color: AppColors.coral,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
       );
     }
 
+    // PROFESSIONAL EXPANDED TIMER CARD (borderless tonal + total session bar + Emergency Stop)
     if (mode == TimerOverlayMode.card) {
       return Positioned(
         left: 16,
         right: 16,
         bottom: 84 + safeBottom,
         child: Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
           decoration: BoxDecoration(
-            color: surface.withAlpha(244),
+            color: surface.withAlpha(246),
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: accent.withAlpha(110)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withAlpha(isDark ? 95 : 28),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
+                color: Colors.black.withAlpha(isDark ? 120 : 32),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              GestureDetector(
-                onTap: () => state.setOverlayMode(TimerOverlayMode.fullscreen),
-                child: SizedBox(
-                  width: 50,
-                  height: 50,
-                  child: CustomPaint(
-                    painter: _TimerArcPainter(
-                      progress: state.timerProgress,
-                      trackColor: border,
-                      activeColor: accent,
-                      strokeWidth: 4.5,
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.open_in_full_rounded,
-                        size: 16,
-                        color: accent,
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: () =>
+                        state.setOverlayMode(TimerOverlayMode.fullscreen),
+                    child: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: CustomPaint(
+                        painter: _TimerArcPainter(
+                          progress: state.timerProgress,
+                          trackColor: surfaceAlt,
+                          activeColor: accent,
+                          strokeWidth: 4.8,
+                        ),
+                        child: Center(
+                          child: Icon(Icons.open_in_full_rounded,
+                              size: 16, color: accent),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () =>
-                      state.setOverlayMode(TimerOverlayMode.fullscreen),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        state.currentPhaseLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: accent,
-                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () =>
+                          state.setOverlayMode(TimerOverlayMode.fullscreen),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${state.currentPhaseLabel} · ${state.formattedTotalRemaining} left',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                          Text(
+                            state.formattedTimer,
+                            style: const TextStyle(
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.6,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        state.formattedTimer,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                  if (state.isTimerRunning)
+                    IconButton(
+                      tooltip: 'Emergency Stop',
+                      onPressed: () =>
+                          showRiodartEmergencyStopDialog(context, state),
+                      icon: const Icon(Icons.emergency_rounded,
+                          color: AppColors.coral, size: 22),
+                    ),
+                  IconButton.filledTonal(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      state.toggleTimerRunning();
+                    },
+                    icon: Icon(
+                      state.isTimerRunning
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () =>
+                        state.setOverlayMode(TimerOverlayMode.pill),
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                        size: 20),
+                  ),
+                ],
               ),
-              IconButton.filledTonal(
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  state.toggleTimerRunning();
-                },
-                icon: Icon(
-                  state.isTimerRunning
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                onPressed: () => state.setOverlayMode(TimerOverlayMode.pill),
-                icon: const Icon(Icons.unfold_less_rounded, size: 20),
-              ),
+              const SizedBox(height: 10),
+              TotalSessionSegmentBar(state: state, height: 5),
             ],
           ),
         ),
       );
     }
 
-    // Compact draggable-style pill above floating nav bar
+    // COMPACT PILL WITH MINI PROGRESS BAR
     return Positioned(
       right: 16,
       bottom: 84 + safeBottom,
@@ -327,38 +629,53 @@ class FloatingTimerOverlay extends StatelessWidget {
           state.setOverlayMode(TimerOverlayMode.card);
         },
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          width: 106,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           decoration: BoxDecoration(
-            color: surface.withAlpha(245),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: accent.withAlpha(135)),
+            color: surface.withAlpha(246),
+            borderRadius: BorderRadius.circular(18),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withAlpha(isDark ? 90 : 24),
-                blurRadius: 16,
+                color: Colors.black.withAlpha(isDark ? 110 : 28),
+                blurRadius: 18,
                 offset: const Offset(0, 6),
               ),
             ],
           ),
-          child: Row(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: state.isTimerRunning ? accent : AppColors.amber,
-                  shape: BoxShape.circle,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 6.5,
+                    height: 6.5,
+                    decoration: BoxDecoration(
+                      color: state.isTimerRunning ? accent : AppColors.amber,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    state.formattedTimer,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w900,
+                      color: accent,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Text(
-                state.formattedTimer,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w900,
-                  color: accent,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(height: 5),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: state.overallTimelineProgress,
+                  minHeight: 3,
+                  backgroundColor: surfaceAlt,
+                  valueColor: AlwaysStoppedAnimation<Color>(accent),
                 ),
               ),
             ],
@@ -394,7 +711,7 @@ class _TimerArcPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth,
     );
-    final sweep = math.pi * 2 * progress.clamp(0.0, 1.0);
+    final sweep = math.pi * 2 * progress.clamp(0.0, 1.0).toDouble();
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
       -math.pi / 2,
@@ -406,11 +723,6 @@ class _TimerArcPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeWidth = strokeWidth,
     );
-    if (progress > 0.02) {
-      final angle = -math.pi / 2 + sweep;
-      final tip = Offset(c.dx + math.cos(angle) * r, c.dy + math.sin(angle) * r);
-      canvas.drawCircle(tip, strokeWidth * 0.62, Paint()..color = activeColor);
-    }
   }
 
   @override
@@ -419,11 +731,15 @@ class _TimerArcPainter extends CustomPainter {
 }
 
 class _EmergencyStopDialog extends StatefulWidget {
+  final String studentName;
   final String parentEmail;
+  final String remainingText;
   final VoidCallback onConfirmStop;
 
   const _EmergencyStopDialog({
+    required this.studentName,
     required this.parentEmail,
+    required this.remainingText,
     required this.onConfirmStop,
   });
 
@@ -432,14 +748,69 @@ class _EmergencyStopDialog extends StatefulWidget {
 }
 
 class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
+  late final String _pin;
+  bool _adStepDone = false;
+  bool _adUnavailable = false;
   double _holdProgress = 0.0;
   Timer? _holdTimer;
+  final TextEditingController _pinCtrl = TextEditingController();
+  String? _pinError;
+
+  @override
+  void initState() {
+    super.initState();
+    _pin = (1000 + math.Random.secure().nextInt(9000)).toString();
+  }
+
+  String _buildMailtoUri() {
+    final to = Uri.encodeComponent(
+      widget.parentEmail.isNotEmpty
+          ? widget.parentEmail
+          : 'parent@example.com',
+    );
+    final subject = Uri.encodeComponent('Riodart Emergency Stop Code');
+    final nowStr = DateTime.now().toLocal().toString().substring(0, 16);
+    final body = Uri.encodeComponent(
+      '${widget.studentName} requested an Emergency Stop with ${widget.remainingText} left ($nowStr).\n\n'
+      'Unlock PIN: $_pin',
+    );
+    return 'mailto:$to?subject=$subject&body=$body';
+  }
+
+  void _watchRewardedAd() {
+    AdService.showRewardedAd(
+      onRewardEarned: () {
+        if (mounted) setState(() => _adStepDone = true);
+      },
+      onUnavailable: () {
+        if (mounted) {
+          setState(() {
+            _adUnavailable = true;
+            _adStepDone = true;
+          });
+        }
+      },
+    );
+  }
+
+  void _verifyPin() {
+    if (_pinCtrl.text.trim() == _pin) {
+      HapticFeedback.heavyImpact();
+      widget.onConfirmStop();
+    } else {
+      setState(() => _pinError = 'Wrong PIN. Scan the QR to read it.');
+    }
+  }
 
   void _startHold() {
     _holdTimer?.cancel();
     _holdTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       setState(() {
-        _holdProgress += 0.025;
+        _holdProgress += 0.017;
         if (_holdProgress >= 1.0) {
           t.cancel();
           HapticFeedback.heavyImpact();
@@ -451,12 +822,13 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
 
   void _cancelHold() {
     _holdTimer?.cancel();
-    setState(() => _holdProgress = 0.0);
+    if (mounted) setState(() => _holdProgress = 0.0);
   }
 
   @override
   void dispose() {
     _holdTimer?.cancel();
+    _pinCtrl.dispose();
     super.dispose();
   }
 
@@ -464,7 +836,8 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
   Widget build(BuildContext context) {
     final parentLabel = widget.parentEmail.isNotEmpty
         ? widget.parentEmail
-        : 'no parent email configured';
+        : 'no parent email saved';
+
     return AlertDialog(
       title: const Row(
         children: [
@@ -473,56 +846,125 @@ class _EmergencyStopDialogState extends State<_EmergencyStopDialog> {
           Text('Emergency Stop'),
         ],
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Take a breath before ending your focus block early. Registered Emergency Stop contact:',
-            style: TextStyle(fontSize: 13.5, height: 1.4),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            parentLabel,
-            style: const TextStyle(
-              fontWeight: FontWeight.w800,
-              color: AppColors.coral,
-            ),
-          ),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: _holdProgress,
-              minHeight: 8,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.coral),
-            ),
-          ),
-          const SizedBox(height: 14),
-          GestureDetector(
-            onTapDown: (_) => _startHold(),
-            onTapUp: (_) => _cancelHold(),
-            onTapCancel: _cancelHold,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              decoration: BoxDecoration(
-                color: AppColors.coral.withAlpha(32),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.coral),
-              ),
-              child: const Center(
-                child: Text(
-                  'Hold 2s to End Session',
-                  style: TextStyle(
-                    color: AppColors.coral,
-                    fontWeight: FontWeight.w800,
+      content: SingleChildScrollView(
+        child: !_adStepDone
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'To unlock the Emergency Stop QR code, complete a short video ad first.',
+                    style: TextStyle(fontSize: 13.5, height: 1.4),
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Alert contact: $parentLabel',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.coral,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _watchRewardedAd,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.coral,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.play_circle_fill_rounded),
+                    label: const Text('Watch Video Ad to Unlock'),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_adUnavailable)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Ad unavailable right now — QR unlocked directly.',
+                        style: TextStyle(fontSize: 11.5, color: AppColors.amber),
+                      ),
+                    ),
+                  const Text(
+                    "Scan this QR with your parent's phone to draft the stop alert email & reveal the 4-digit unlock PIN:",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: QrImageView(
+                      data: _buildMailtoUri(),
+                      version: QrVersions.auto,
+                      size: 166,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 4,
+                    textAlign: TextAlign.center,
+                    decoration: InputDecoration(
+                      labelText: '4-digit PIN from QR',
+                      counterText: '',
+                      errorText: _pinError,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: _verifyPin,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 44),
+                      backgroundColor: AppColors.coral,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Unlock & End Session'),
+                  ),
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: _holdProgress,
+                      minHeight: 5,
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(AppColors.coral),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    onTapDown: (_) => _startHold(),
+                    onTapUp: (_) => _cancelHold(),
+                    onTapCancel: _cancelHold,
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.coral.withAlpha(24),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'No second device? Hold 3s',
+                          style: TextStyle(
+                            color: AppColors.coral,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-        ],
       ),
       actions: [
         TextButton(
