@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 
-/// Displays the actual rasterized SVG brand mark matched to light/dark theme.
+/// Displays only the exact uploaded Riodart SVG icon matched to theme:
+/// - Dark background  -> assets/images/logo_dark.png  (white-lined mark)
+/// - Light background -> assets/images/logo_light.png (black-lined mark)
 class RiodartLogo extends StatelessWidget {
   final double size;
   final bool? forceDark;
@@ -18,24 +20,17 @@ class RiodartLogo extends StatelessWidget {
 
     return Image.asset(
       assetPath,
+      key: ValueKey<String>(assetPath),
       width: size,
       height: size,
       fit: BoxFit.contain,
       filterQuality: FilterQuality.high,
-      errorBuilder: (_, __, ___) => Icon(
-        Icons.track_changes_rounded,
-        size: size,
-        color: AppColors.coral,
-      ),
+      errorBuilder: (_, __, ___) => SizedBox.square(dimension: size),
     );
   }
 }
 
-/// Editorial brand reveal using the actual Riodart SVG mark:
-/// 1) Precision hairline compass arc draws + actual mark wipes cleanly into focus
-/// 2) Mark glides smoothly into horizontal lockup position (exact text-measured center)
-/// 3) Wordmark "Riodart" rises behind a baseline mask with subtle kinetic kerning
-/// 4) Hairline rule extends quietly beneath with "DARKVOYAGER LABS" studio mark
+/// Editorial brand reveal using the actual Riodart SVG mark.
 class RiodartIntroAnimation extends StatefulWidget {
   final VoidCallback onCompleted;
   final Duration duration;
@@ -142,7 +137,6 @@ class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
                     alignment: Alignment.centerLeft,
                     clipBehavior: Clip.none,
                     children: [
-                      // Hairline architectural compass ring (fades cleanly once mark locks in)
                       if (arcFade > 0.01)
                         Positioned(
                           left: markX - 18,
@@ -159,8 +153,6 @@ class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
                             ),
                           ),
                         ),
-
-                      // Actual SVG-rasterized brand mark with crisp vertical mask reveal
                       Positioned(
                         left: markX,
                         child: Transform.scale(
@@ -179,8 +171,6 @@ class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
                           ),
                         ),
                       ),
-
-                      // Baseline-masked editorial wordmark reveal
                       Positioned(
                         left: markSize + gap,
                         child: ClipRect(
@@ -204,8 +194,6 @@ class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
                     ],
                   ),
                 ),
-
-                // Precision hairline rule
                 SizedBox(
                   width: lockupW,
                   height: 1.0,
@@ -221,8 +209,6 @@ class _RiodartIntroAnimationState extends State<RiodartIntroAnimation>
                   ),
                 ),
                 const SizedBox(height: 9),
-
-                // Quiet studio signature
                 Opacity(
                   opacity: (studioP * 0.62).clamp(0.0, 1.0).toDouble(),
                   child: Transform.translate(
