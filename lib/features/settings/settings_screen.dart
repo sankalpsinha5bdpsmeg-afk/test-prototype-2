@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:riodart/core/constants/app_constants.dart';
@@ -13,7 +14,27 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && mounted) {
+      AppStateScope.of(context).refreshPermissionsAndScreenTime();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   void _showEditNameDialog(BuildContext context, AppState state) {
     final ctrl = TextEditingController(text: state.account.displayName);
     showDialog<void>(
@@ -244,7 +265,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
           ),
           content: const Text(
-            'This permanently removes your account, focus history, and local app data.',
+            'This permanently removes your account, leaderboard entry, focus history, and local app data.',
             style: TextStyle(fontSize: 13.5, height: 1.4),
           ),
           actions: [
@@ -284,6 +305,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _permissionTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool granted,
+    required Color accent,
+    required Color muted,
+    required VoidCallback onGrant,
+  }) {
+    return ListTile(
+      leading: Icon(
+        granted ? Icons.check_circle_rounded : icon,
+        color: granted ? accent : AppColors.amber,
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(fontSize: 12, color: muted),
+      ),
+      trailing: granted
+          ? Text(
+              'Ready',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+              ),
+            )
+          : FilledButton(
+              onPressed: onGrant,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: const Text('Grant', style: TextStyle(fontSize: 12.5)),
+            ),
     );
   }
 
@@ -336,6 +399,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _showEditNameDialog(context, state),
                 ),
+                if (state.account.email.isNotEmpty)
+                  ListTile(
+                    leading: Icon(Icons.email_outlined, color: accent),
+                    title: const Text(
+                      'Signed-in Email',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      state.account.email,
+                      style: TextStyle(color: muted),
+                    ),
+                  ),
                 ListTile(
                   leading: Icon(Icons.shield_outlined, color: accent),
                   title: const Text(
@@ -366,6 +441,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     HapticFeedback.selectionClick();
                     state.updateProfilePreferences(showOnLeaderboard: v);
                   },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // Permissions
+          _SectionHeader(title: 'Permissions', muted: muted),
+          Container(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                _permissionTile(
+                  icon: Icons.insights_rounded,
+                  title: 'Usage Access',
+                  subtitle: 'Tracks daily screen time vs. focus curves',
+                  granted: state.hasUsagePermission,
+                  accent: accent,
+                  muted: muted,
+                  onGrant: state.requestUsageAccess,
+                ),
+                _permissionTile(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  title: 'Display Over Other Apps',
+                  subtitle: 'Shows the floating timer over other apps',
+                  granted: state.hasOverlayPermission,
+                  accent: accent,
+                  muted: muted,
+                  onGrant: state.requestOverlayAccess,
+                ),
+                _permissionTile(
+                  icon: Icons.accessibility_new_rounded,
+                  title: 'Accessibility Blocker',
+                  subtitle: 'Locks distracting apps during focus blocks',
+                  granted: state.hasAccessibilityPermission,
+                  accent: accent,
+                  muted: muted,
+                  onGrant: state.requestAccessibilityAccess,
+                ),
+                _permissionTile(
+                  icon: Icons.notifications_active_rounded,
+                  title: 'Notifications',
+                  subtitle: 'Break alerts, focus pings & daily sword progress',
+                  granted: state.hasNotificationPermission,
+                  accent: accent,
+                  muted: muted,
+                  onGrant: state.requestNotificationAccess,
+                ),
+                _permissionTile(
+                  icon: Icons.alarm_rounded,
+                  title: 'Alarms & Reminders',
+                  subtitle: 'Exact phase transition alerts while screen is off',
+                  granted: state.hasExactAlarmPermission,
+                  accent: accent,
+                  muted: muted,
+                  onGrant: state.requestExactAlarmAccess,
                 ),
               ],
             ),
@@ -464,7 +598,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 18),
 
-          // App Blocker & Dashboard Toggles (Material Blocker-style switches)
+          // App Blocker & Dashboard Toggles
           _SectionHeader(title: 'Blocker & Dashboard', muted: muted),
           Container(
             decoration: BoxDecoration(
