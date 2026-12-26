@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:riodart/core/constants/app_constants.dart';
 import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
+import 'package:riodart/models/study_models.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
 
