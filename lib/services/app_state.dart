@@ -1242,6 +1242,41 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> markExistingLoginReady() async {
+    final user = AuthService.currentUser;
+    if (user != null) {
+      if (_activeUserId != user.id) {
+        await _attachUser(user);
+      } else {
+        final provider = user.appMetadata['provider']?.toString() ?? '';
+        final metaName = (user.userMetadata?['full_name'] ??
+                user.userMetadata?['name'] ??
+                user.userMetadata?['display_name'] ??
+                '')
+            .toString()
+            .trim();
+        account = account.copyWith(
+          userId: user.id,
+          email: user.email ?? account.email,
+          displayName: account.displayName.isNotEmpty
+              ? account.displayName
+              : (metaName.length >= 2
+                  ? metaName.substring(0, math.min(24, metaName.length))
+                  : 'Scholar'),
+          isSignedIn: true,
+          isGoogleAuth: provider == 'google',
+        );
+      }
+      if (AuthService.isInitialized &&
+          AuthService.isValidDisplayName(account.displayName)) {
+        try {
+          await AuthService.updateProfile(
+            userId: user.id,
+            displayName: account.displayName,
+            showOnLeaderboard: account.showOnLeaderboard,
+          );
+        } catch (_) {}
+      }
+    }
     hasCompletedOnboarding = true;
     _checkSwordMilestone(seedOnly: _lastCelebratedSwordLevel <= 0);
     await _saveUserToDisk();
