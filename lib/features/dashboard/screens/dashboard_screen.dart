@@ -249,6 +249,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ? '<1% of ${state.dailyGoalHours}h goal'
             : '$goalPctRounded% of ${state.dailyGoalHours}h goal');
 
+    final double? dayTopPct = state.selectedDayTopPercentile;
     final studyDays = state.journeyStudyDays;
 
     return SafeArea(
@@ -318,7 +319,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             const SizedBox(height: 16),
 
-            // Borderless Hero Focus & Sword Card (enlarged diagonal sword spinning once on load)
+            // Hero Focus & Sword Card
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -514,7 +515,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             const SizedBox(height: 14),
 
-            // Long-term Focus Journey Milestone Card (Day 0 -> 14d -> 35d -> 60d Common Ground)
+            // Focus Journey Milestone Card
             Card(
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -619,7 +620,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             const SizedBox(height: 12),
 
-            // Weekly Rhythm + Selected Day Detailed Stats
+            // Weekly Rhythm + Selected Day Detailed Stats + Daily Top Percentile
             if (s.showWeeklyOverview) ...[
               Card(
                 child: Padding(
@@ -690,6 +691,46 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ],
                       ),
                       const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (dayTopPct != null ? AppColors.gold : accent)
+                              .withAlpha(isDark ? 26 : 18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.emoji_events_rounded,
+                              size: 15,
+                              color:
+                                  dayTopPct != null ? AppColors.gold : muted,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                dayTopPct != null
+                                    ? "You're in the top ${dayTopPct % 1 == 0 ? dayTopPct.toInt() : dayTopPct.toStringAsFixed(1)}% for ${state.selectedDayLabel.toLowerCase()}"
+                                    : (dayStats.focusHours > 0
+                                        ? 'Syncing your daily percentile rank...'
+                                        : 'Focus on this day to earn a Top % rank'),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: dayTopPct != null
+                                      ? AppColors.gold
+                                      : muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(99),
                         child: LinearProgressIndicator(
@@ -803,7 +844,6 @@ class _DashboardScreenState extends State<DashboardScreen>
               const SizedBox(height: 12),
             ],
 
-            // Native Ad on Homepage
             const RiodartNativeAd(templateType: TemplateType.medium),
             const SizedBox(height: 12),
 
@@ -841,7 +881,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         Row(
                           children: [
                             const Text(
-                              'Top Scholars',
+                              "Today's Top Scholars",
                               style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
