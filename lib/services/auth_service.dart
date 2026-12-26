@@ -421,7 +421,7 @@ class AuthService {
         'distractions': distractions,
         'phone_usage': phoneUsage,
         'daily_goal_hours': dailyGoalHours.clamp(1, 24),
-        'study_plan': studyPlan.clamp(0, 2),
+        'study_plan': studyPlan.clamp(0, 3),
       },
       onConflict: 'user_id',
     );
@@ -434,7 +434,7 @@ class AuthService {
   }) async {
     if (!_ready || userId.isEmpty) return;
     final JsonMap payload = {};
-    if (studyPlan != null) payload['study_plan'] = studyPlan.clamp(0, 2);
+    if (studyPlan != null) payload['study_plan'] = studyPlan.clamp(0, 3);
     if (dailyGoalHours != null) {
       payload['daily_goal_hours'] = dailyGoalHours.clamp(1, 24);
     }
@@ -540,6 +540,32 @@ class AuthService {
         .whereType()
         .map((m) => LeaderboardRow.fromMap(JsonMap.from(m)))
         .toList();
+  }
+
+  /// Fetches the user's daily "Top X%" percentile for each of the last 7 IST days.
+  static Future> fetchWeeklyPercentiles({
+    int daysBack = 7,
+  }) async {
+    if (!_ready) return {};
+    try {
+      final res = await client.rpc(
+        'get_weekly_percentiles',
+        params: {'days_back': daysBack},
+      );
+      if (res is! List) return {};
+      final out = <String, double>{};
+      for (final raw in res) {
+        if (raw is! Map) continue;
+        final k = raw['date_key']?.toString() ?? '';
+        final pct = (raw['top_percentile'] as num?)?.toDouble();
+        if (k.isNotEmpty && pct != null) {
+          out[k] = pct.clamp(1.0, 100.0);
+        }
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
   }
 
   static Future<DeleteAccountResult> deleteAccount(String userId) async {
