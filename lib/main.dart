@@ -3,9 +3,11 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart' hide AppState;
 import 'package:riodart/core/theme/app_theme.dart';
-import 'package:riodart/features/onboarding/screens/splash_screen.dart';
+import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
+import 'package:riodart/features/shell/main_shell.dart';
 import 'package:riodart/services/ad_service.dart';
 import 'package:riodart/services/app_state.dart';
+import 'package:riodart/widgets/riodart_loading_view.dart';
 
 final ValueNotifier<bool> adsReadyNotifier = ValueNotifier<bool>(false);
 
@@ -45,11 +47,16 @@ class RiodartApp extends StatefulWidget {
 
 class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
   final AppState _appState = AppState();
+  late final Future<void> _bootFuture;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _bootFuture = Future.wait<void>([
+      _appState.initializedFuture,
+      Future<void>.delayed(const Duration(milliseconds: 800)),
+    ]);
   }
 
   @override
@@ -58,6 +65,7 @@ class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
       _appState.reconcileBackgroundTimer();
       _appState.refreshPermissionsAndScreenTime();
       _appState.syncPendingSessions();
+      _appState.checkDailyStatusOnResume();
     }
   }
 
@@ -82,7 +90,21 @@ class _RiodartAppState extends State<RiodartApp> with WidgetsBindingObserver {
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),
             themeMode: _appState.themeMode,
-            home: const SplashScreen(),
+            home: FutureBuilder<void>(
+              future: _bootFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const RiodartLoadingView();
+                }
+                if (_appState.isAuthenticated &&
+                    _appState.hasCompletedOnboarding) {
+                  return const MainShell();
+                }
+                return OnboardingScreen(
+                  isAlreadyAuthenticated: _appState.isAuthenticated,
+                );
+              },
+            ),
           );
         },
       ),
