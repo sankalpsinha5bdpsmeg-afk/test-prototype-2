@@ -2,9 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:riodart/services/sword_engine.dart';
 
-/// Displays the actual Riodart sword PNG artwork (via rank.assetPath),
-/// tilted diagonally (+45° clockwise so the tip points upper-right) and
-/// enlarged to fill its square slot cleanly.
+/// Displays the Riodart sword PNG artwork with true 3D extruded depth
+/// (multi-layer Z-depth metallic core + dynamic shading + painter's sorting)
+/// tilted diagonally (+45° clockwise so the tip points upper-right).
 class SwordEmblem extends StatefulWidget {
   final SwordRank rank;
   final double size;
@@ -98,9 +98,8 @@ class _SwordEmblemState extends State<SwordEmblem>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final baseImage = Image.asset(
+  Widget _buildBaseImage() {
+    return Image.asset(
       widget.rank.assetPath,
       width: widget.size,
       height: widget.size,
@@ -116,6 +115,68 @@ class _SwordEmblemState extends State<SwordEmblem>
         ),
       ),
     );
+  }
+
+  /// Renders a 3D extruded stack of the sword along the Z-axis so it has
+  /// solid metallic thickness instead of looking paper-thin at 90°.
+  Widget _build3DExtrudedSword({
+    required double angleY,
+    required Widget faceChild,
+    required Widget coreChild,
+  }) {
+    final cosA = math.cos(angleY);
+    final bool frontVisible = cosA >= 0;
+    // Scale extrusion depth proportionally to emblem size
+    final double totalDepth = (widget.size * 0.085).clamp(4.0, 14.0);
+    const int coreSlices = 5;
+
+    // Painter's algorithm: draw farthest Z-slices first so the nearer face is on top
+    final List<double> zOffsets = [];
+    final double half = totalDepth / 2.0;
+    for (int i = 0; i <= coreSlices + 1; i++) {
+      final t = i / (coreSlices + 1);
+      final z = -half + (t * totalDepth);
+      zOffsets.add(z);
+    }
+    if (!frontVisible) {
+      zOffsets.sort((a, b) => b.compareTo(a));
+    }
+
+    // Subtle directional lighting based on face angle
+    final double shadeAlpha = ((1.0 - cosA.abs()) * 95).clamp(0.0, 95.0);
+
+    return Stack(
+      alignment: Alignment.center,
+      children: zOffsets.map((z) {
+        final bool isOuterFace = (z - half).abs() < 0.01 || (z + half).abs() < 0.01;
+        final Matrix4 m = Matrix4.identity()
+          ..setEntry(3, 2, 0.0018)
+          ..rotateY(angleY)
+          ..translate(0.0, 0.0, z);
+
+        Widget layer = isOuterFace ? faceChild : coreChild;
+        if (isOuterFace && shadeAlpha > 2) {
+          layer = ColorFiltered(
+            colorFilter: ColorFilter.mode(
+              Colors.black.withAlpha(shadeAlpha.round()),
+              BlendMode.srcATop,
+            ),
+            child: layer,
+          );
+        }
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: m,
+          child: layer,
+        );
+      }).toList(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final baseImage = _buildBaseImage();
 
     final Widget maybeSheened = _sheenCtrl == null
         ? baseImage
@@ -144,9 +205,23 @@ class _SwordEmblemState extends State<SwordEmblem>
             child: baseImage,
           );
 
-    final scaledImage = Transform.scale(
+    final scaledFace = Transform.scale(
       scale: widget.scale,
       child: maybeSheened,
+    );
+
+    // Metallic bevel core for the 3D thickness between front & back faces
+    final Color edgeMetal = Color.lerp(
+      const Color(0xFF2B3540),
+      widget.rank.accent,
+      0.42,
+    )!;
+    final scaledCore = Transform.scale(
+      scale: widget.scale,
+      child: ColorFiltered(
+        colorFilter: ColorFilter.mode(edgeMetal, BlendMode.srcATop),
+        child: baseImage,
+      ),
     );
 
     // +45° clockwise tilts vertical tip-up sword so tip points upper-right
@@ -162,7 +237,7 @@ class _SwordEmblemState extends State<SwordEmblem>
         dimension: widget.size,
         child: Transform.rotate(
           angle: tiltAngle,
-          child: scaledImage,
+          child: scaledFace,
         ),
       );
     }
@@ -171,7 +246,7 @@ class _SwordEmblemState extends State<SwordEmblem>
       dimension: widget.size,
       child: AnimatedBuilder(
         animation: Listenable.merge(listenables),
-        builder: (_, child) {
+        builder: (_, __) {
           double angleY = 0.0;
           if (_spinCtrl != null) {
             if (widget.continuousSpin) {
@@ -190,17 +265,16 @@ class _SwordEmblemState extends State<SwordEmblem>
             offset: Offset(0, dy),
             child: Transform.rotate(
               angle: tiltAngle,
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.0014)
-                  ..rotateY(angleY),
-                child: child,
-              ),
+              child: _spinCtrl != null
+                  ? _build3DExtrudedSword(
+                      angleY: angleY,
+                      faceChild: scaledFace,
+                      coreChild: scaledCore,
+                    )
+                  : scaledFace,
             ),
           );
         },
-        child: scaledImage,
       ),
     );
   }
