@@ -1,75 +1,56 @@
 import 'package:flutter/material.dart';
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/models/study_models.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/sword_engine.dart';
 import 'package:riodart/widgets/ad_widgets.dart';
 import 'package:riodart/widgets/sword_emblem.dart';
 
-class LeaderboardScreen extends StatefulWidget {
+class LeaderboardScreen extends StatelessWidget {
   const LeaderboardScreen({super.key});
-
-  @override
-  State<LeaderboardScreen> createState() => _LeaderboardScreenState();
-}
-
-class _LeaderboardScreenState extends State<LeaderboardScreen> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) AppStateScope.of(context).refreshLeaderboard();
-    });
-  }
-
-  Color _medalColor(int rank) {
-    if (rank == 1) return AppColors.gold;
-    if (rank == 2) return AppColors.silver;
-    if (rank == 3) return AppColors.bronze;
-    return AppColors.darkTextSecondary;
-  }
-
-  SwordRank _swordForSeconds(int secs) => SwordEngine.evaluate(
-        totalFocusHours: secs / 3600.0,
-        consistentStudyWeeks: 0,
-        weeksUnder9hDistracting: 0,
-        totalXp: 0,
-      ).currentRank;
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
-    final rows = state.leaderboard;
 
-    LeaderboardRow? me;
-    for (final r in rows) {
-      if (r.isCurrentUser) {
-        me = r;
-        break;
-      }
-    }
+    final rows = state.leaderboard;
+    final meIdx = rows.indexWhere((r) => r.isCurrentUser);
+    final me = meIdx != -1 ? rows[meIdx] : null;
+    final double? myTopPct = me != null && rows.isNotEmpty
+        ? ((me.rank / rows.length) * 100.0).clamp(1.0, 100.0)
+        : state.selectedDayTopPercentile;
 
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
         onRefresh: state.refreshLeaderboard,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 148),
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 152),
           children: [
             Row(
               children: [
                 const Expanded(
-                  child: Text(
-                    'Rankings',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.6,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Daily Rankings',
+                        style: TextStyle(
+                          fontSize: 31,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.9,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Today’s focus time · Resets daily at 12:00 AM IST',
+                        style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                      ),
+                    ],
                   ),
                 ),
                 IconButton(
@@ -78,83 +59,53 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-
-            if (me != null) ...[
+            const SizedBox(height: 14),
+            if (me != null || myTopPct != null)
               Container(
-                padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: accent.withAlpha(isDark ? 36 : 24),
-                  borderRadius: BorderRadius.circular(22),
+                  color: AppColors.gold.withAlpha(isDark ? 34 : 24),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.gold.withAlpha(90)),
                 ),
                 child: Row(
                   children: [
+                    const Icon(
+                      Icons.emoji_events_rounded,
+                      color: AppColors.gold,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'YOUR POSITION',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                              color: accent,
+                            myTopPct != null
+                                ? "You're in the top ${myTopPct % 1 == 0 ? myTopPct.toInt() : myTopPct.toStringAsFixed(1)}% today"
+                                : 'Daily Rank #${me?.rank ?? '-'}',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w900,
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                '#${me.rank}',
-                                style: TextStyle(
-                                  fontSize: 32,
-                                  fontWeight: FontWeight.w900,
-                                  color: accent,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                state
-                                    .formatDurationCompact(me.totalFocusSeconds),
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Top ${me.topPercentile.toStringAsFixed(0)}%',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: muted,
-                            ),
+                            me != null
+                                ? 'Rank #${me.rank} · ${state.formatDurationCompact(me.totalFocusSeconds)} focused today'
+                                : 'Start a focus session to climb today’s board.',
+                            style: TextStyle(fontSize: 12.5, color: muted),
                           ),
                         ],
                       ),
                     ),
-                    // Enlarged diagonal rotating sword strictly for the current user
-                    SwordEmblem(
-                      rank: state.swordEvaluation.currentRank,
-                      size: 86,
-                      animate: false,
-                      continuousSpin: true,
-                      scale: 1.48,
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
-            ],
-
             if (state.isLeaderboardLoading && rows.isEmpty)
               const Padding(
-                padding: EdgeInsets.all(40),
+                padding: EdgeInsets.symmetric(vertical: 48),
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (state.leaderboardError != null && rows.isEmpty)
@@ -163,16 +114,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      const Icon(Icons.cloud_off_rounded,
-                          color: AppColors.coral, size: 32),
-                      const SizedBox(height: 8),
                       Text(
                         state.leaderboardError!,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13),
+                        style: TextStyle(color: muted),
                       ),
-                      const SizedBox(height: 10),
-                      OutlinedButton(
+                      const SizedBox(height: 12),
+                      FilledButton(
                         onPressed: state.refreshLeaderboard,
                         child: const Text('Retry'),
                       ),
@@ -183,80 +131,100 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             else if (rows.isEmpty)
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(26),
+                  padding: const EdgeInsets.all(24),
                   child: Text(
-                    'No rankings available yet. Complete a focus session to claim your spot!',
+                    'No daily focus sessions logged yet today. Start a focus block to claim #1!',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: muted),
+                    style: TextStyle(color: muted, height: 1.4),
                   ),
                 ),
               )
-            else ...[
+            else
               ...rows.map((r) {
-                final sword = _swordForSeconds(r.totalFocusSeconds);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 7),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
-                    decoration: BoxDecoration(
-                      color: r.isCurrentUser
-                          ? accent.withAlpha(isDark ? 36 : 22)
-                          : (isDark
-                              ? AppColors.darkSurface
-                              : AppColors.lightSurface),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 34,
-                          child: Text(
-                            '#${r.rank}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 14.5,
-                              color: r.rank <= 3 ? _medalColor(r.rank) : muted,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            r.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: r.isCurrentUser
-                                  ? FontWeight.w900
-                                  : FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          state.formatDurationCompact(r.totalFocusSeconds),
+                final rankEval = SwordEngine.evaluate(
+                  totalFocusHours: r.totalFocusSeconds / 3600.0,
+                  consistentStudyWeeks: 0,
+                  weeksUnder9hDistracting: 0,
+                  totalXp: 0,
+                );
+                final isTop3 = r.rank <= 3;
+                final rankColor = r.rank == 1
+                    ? AppColors.gold
+                    : r.rank == 2
+                        ? const Color(0xFFB8C4CA)
+                        : r.rank == 3
+                            ? const Color(0xFFCD7F32)
+                            : accent;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: r.isCurrentUser
+                        ? accent.withAlpha(isDark ? 34 : 24)
+                        : surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: r.isCurrentUser
+                        ? Border.all(color: accent.withAlpha(110))
+                        : null,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        child: Text(
+                          '#${r.rank}',
                           style: TextStyle(
-                            fontSize: 17,
+                            fontSize: isTop3 ? 16 : 14,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: -0.4,
-                            color: r.isCurrentUser ? accent : null,
+                            color: rankColor,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        // Rotating sword ONLY for the signed-in user
-                        SwordEmblem(
-                          rank: sword,
-                          size: 44,
-                          animate: false,
-                          continuousSpin: r.isCurrentUser,
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              r.isCurrentUser
+                                  ? '${r.displayName} (You)'
+                                  : r.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: r.isCurrentUser
+                                    ? FontWeight.w900
+                                    : FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Today’s focus',
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      Text(
+                        state.formatDurationCompact(r.totalFocusSeconds),
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SwordEmblem(
+                        rank: rankEval.currentRank,
+                        size: 40,
+                        animate: false,
+                        continuousSpin: r.isCurrentUser,
+                      ),
+                    ],
                   ),
                 );
               }),
-            ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             const RiodartBannerAd(),
           ],
         ),
