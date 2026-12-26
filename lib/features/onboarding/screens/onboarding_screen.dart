@@ -21,14 +21,13 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
-  // Step 0 = App Introduction (no questions)
-  // Steps 1..13 = 13 onboarding & setup steps (Date of Birth removed)
   static const int _questionSteps = 13;
-  static const int _lastStepIndex = _questionSteps; // 13
+  static const int _lastStepIndex = _questionSteps;
 
   int _step = 0;
   bool _saving = false;
   bool _routedAfterAuth = false;
+  bool _autoSelectedDistractions = false;
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _parentEmailCtrl = TextEditingController();
@@ -59,8 +58,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       final state = AppStateScope.of(context);
       state.refreshPermissionsAndScreenTime();
       if (_step == 13 && state.installedApps.isEmpty) {
-        state.loadInstalledApps();
+        _loadAndAutoSelectApps(state);
       }
+    }
+  }
+
+  Future<void> _loadAndAutoSelectApps(AppState state) async {
+    if (state.installedApps.isEmpty) {
+      await state.loadInstalledApps();
+    }
+    if (!mounted) return;
+    if (!_autoSelectedDistractions && state.installedApps.isNotEmpty) {
+      final detected = state.detectInstalledDistractingPackages();
+      setState(() {
+        _autoSelectedDistractions = true;
+        _selectedBlockedApps.addAll(detected);
+      });
     }
   }
 
@@ -70,6 +83,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     final state = AppStateScope.of(context);
     if (_nameCtrl.text.isEmpty && state.account.displayName.isNotEmpty) {
       _nameCtrl.text = state.account.displayName;
+    }
+    if (_step == 13 && !_autoSelectedDistractions && state.installedApps.isNotEmpty) {
+      final detected = state.detectInstalledDistractingPackages();
+      _autoSelectedDistractions = true;
+      _selectedBlockedApps.addAll(detected);
     }
     if (!widget.isAlreadyAuthenticated &&
         state.isAuthenticated &&
@@ -201,8 +219,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       final state = AppStateScope.of(context);
       if (next == 12) {
         state.refreshPermissionsAndScreenTime();
-      } else if (next == 13 && state.installedApps.isEmpty) {
-        state.loadInstalledApps();
+      } else if (next == 13) {
+        _loadAndAutoSelectApps(state);
       }
       return;
     }
@@ -459,7 +477,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           icon: Icons.shield_rounded,
           title: 'Smart App Locking',
           subtitle:
-              'Choose distracting apps before you start. Nothing can be unblocked mid-session.',
+              'Distracting apps like Instagram, YouTube, and OTTs are auto-protected during sessions.',
         ),
         const SizedBox(height: 12),
         _IntroFeatureRow(
@@ -671,6 +689,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           app.packageName.toLowerCase().contains(query);
     }).toList();
 
+    // Sort auto-selected/blocked apps to the top so the user sees them immediately
+    filtered.sort((a, b) {
+      final aSel = _selectedBlockedApps.contains(a.packageName) ? 0 : 1;
+      final bSel = _selectedBlockedApps.contains(b.packageName) ? 0 : 1;
+      if (aSel != bSel) return aSel.compareTo(bSel);
+      return a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    });
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -683,9 +709,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 children: [
                   const Expanded(
                     child: Text(
-                      'Select apps to block',
+                      'Blocked Distracting Apps',
                       style: TextStyle(
-                        fontSize: 25,
+                        fontSize: 24,
                         fontWeight: FontWeight.w900,
                         letterSpacing: -0.6,
                       ),
@@ -697,24 +723,46 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: accent.withAlpha(isDark ? 34 : 24),
+                      color: AppColors.coral.withAlpha(isDark ? 36 : 24),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      '${_selectedBlockedApps.length} selected',
-                      style: TextStyle(
+                      '${_selectedBlockedApps.length} blocked',
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: accent,
+                        color: AppColors.coral,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Starts at 0 selected. You can also manage blocked apps later under Settings → App Blocker.',
-                style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.coral.withAlpha(isDark ? 32 : 18),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.coral.withAlpha(80)),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.shield_rounded,
+                        color: AppColors.coral, size: 19),
+                    SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Distracting apps like Instagram, YouTube, Netflix, Hotstar, OTTs & social media are automatically toggled ON for focus sessions. You can adjust any switch below or later in Settings.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -739,13 +787,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'No apps loaded yet. You can continue with 0 selected and pick them in Settings → App Blocker anytime.',
+                              'No apps loaded yet. Tap Reload or continue and manage them in Settings → App Blocker anytime.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: muted, fontSize: 13),
                             ),
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
-                              onPressed: state.loadInstalledApps,
+                              onPressed: () => _loadAndAutoSelectApps(state),
                               icon: const Icon(Icons.refresh_rounded, size: 18),
                               label: const Text('Reload Apps'),
                             ),
@@ -768,12 +816,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                 : surface,
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: CheckboxListTile(
+                          child: SwitchListTile(
                             value: checked,
                             onChanged: (v) {
                               HapticFeedback.selectionClick();
                               setState(() {
-                                if (v == true) {
+                                if (v) {
                                   _selectedBlockedApps.add(app.packageName);
                                 } else {
                                   _selectedBlockedApps.remove(app.packageName);
@@ -821,7 +869,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           children: [
             _heading(
               'What should we call you?',
-              'Your display name shows on your profile and rankings (2–24 characters).',
+              'Your display name shows on your profile and daily rankings (2–24 characters).',
               muted,
             ),
             TextField(
@@ -1156,7 +1204,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'When you request an Emergency Stop, Riodart emails a 6-digit one-time code to this address (valid for 10 minutes).',
+                      'When you request an Emergency Stop, Riodart emails a 6-digit OTP to this address (check Inbox, Spam, or Promotions).',
                       style: TextStyle(fontSize: 12.5, height: 1.4),
                     ),
                   ),
