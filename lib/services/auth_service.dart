@@ -7,6 +7,7 @@ import 'package:riodart/models/study_models.dart';
 typedef JsonMap = Map<String, dynamic>;
 typedef StringSet = Set<String>;
 typedef LeaderboardList = List<LeaderboardRow>;
+typedef WeeklyPercentileMap = Map<String, double>;
 
 class SupabaseConfig {
   SupabaseConfig._();
@@ -543,7 +544,7 @@ class AuthService {
   }
 
   /// Fetches the user's daily "Top X%" percentile for each of the last 7 IST days.
-  static Future> fetchWeeklyPercentiles({
+  static Future<WeeklyPercentileMap> fetchWeeklyPercentiles({
     int daysBack = 7,
   }) async {
     if (!_ready) return {};
@@ -553,7 +554,7 @@ class AuthService {
         params: {'days_back': daysBack},
       );
       if (res is! List) return {};
-      final out = <String, double>{};
+      final WeeklyPercentileMap out = {};
       for (final raw in res) {
         if (raw is! Map) continue;
         final k = raw['date_key']?.toString() ?? '';
