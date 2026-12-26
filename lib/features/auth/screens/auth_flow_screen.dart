@@ -1,22 +1,18 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:riodart/core/constants/app_constants.dart';
-import 'package:riodart/features/auth/screens/permissions_setup_screen.dart';
-import 'package:riodart/features/onboarding/screens/onboarding_screen.dart';
 import 'package:riodart/features/shell/main_shell.dart';
 import 'package:riodart/services/app_state.dart';
 import 'package:riodart/services/auth_service.dart';
 import 'package:riodart/widgets/riodart_logo.dart';
 
-typedef DraftJsonMap = Map<String, dynamic>;
-
-enum AuthMode { login, signUp, verifySignupOtp, forgotPassword, resetOtp }
+enum AuthMode { signUp, login, verifyOtp, forgotPassword, resetPassword }
 
 class PendingOnboardingDraft {
-  static const String _key = 'riodart_pending_onboarding_v3';
-  static const String _loginPermsKey = 'riodart_pending_login_permissions';
+  static const String _prefKey = 'riodart_pending_onboarding_v3';
 
   final String displayName;
   final String heardFrom;
@@ -45,10 +41,10 @@ class PendingOnboardingDraft {
     required this.dailyStudyHours,
     required this.planIndex,
     required this.parentEmail,
-    this.blockedPackages = const [],
+    required this.blockedPackages,
   });
 
-  DraftJsonMap toMap() => {
+  Map<String, dynamic> toMap() => {
         'displayName': displayName,
         'heardFrom': heardFrom,
         'currentClass': currentClass,
@@ -64,22 +60,22 @@ class PendingOnboardingDraft {
         'blockedPackages': blockedPackages,
       };
 
-  factory PendingOnboardingDraft.fromMap(DraftJsonMap m) =>
+  factory PendingOnboardingDraft.fromMap(Map<String, dynamic> m) =>
       PendingOnboardingDraft(
-        displayName: m['displayName'] as String? ?? '',
-        heardFrom: m['heardFrom'] as String? ?? '',
-        currentClass: m['currentClass'] as String? ?? '',
-        board: m['board'] as String? ?? '',
+        displayName: m['displayName']?.toString() ?? '',
+        heardFrom: m['heardFrom']?.toString() ?? '',
+        currentClass: m['currentClass']?.toString() ?? '',
+        board: m['board']?.toString() ?? '',
         exams: (m['exams'] as List?)?.map((e) => e.toString()).toList() ?? [],
-        studyFrequency: m['studyFrequency'] as String? ?? '',
-        singleGoDuration: m['singleGoDuration'] as String? ?? '',
+        studyFrequency: m['studyFrequency']?.toString() ?? '',
+        singleGoDuration: m['singleGoDuration']?.toString() ?? '',
         distractions:
             (m['distractions'] as List?)?.map((e) => e.toString()).toList() ??
                 [],
-        phoneUsage: m['phoneUsage'] as String? ?? '',
+        phoneUsage: m['phoneUsage']?.toString() ?? '',
         dailyStudyHours: (m['dailyStudyHours'] as num?)?.toInt() ?? 2,
         planIndex: (m['planIndex'] as num?)?.toInt() ?? 1,
-        parentEmail: m['parentEmail'] as String? ?? '',
+        parentEmail: m['parentEmail']?.toString() ?? '',
         blockedPackages: (m['blockedPackages'] as List?)
                 ?.map((e) => e.toString())
                 .toList() ??
@@ -88,16 +84,16 @@ class PendingOnboardingDraft {
 
   static Future<void> save(PendingOnboardingDraft draft) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, jsonEncode(draft.toMap()));
+    await prefs.setString(_prefKey, jsonEncode(draft.toMap()));
   }
 
   static Future<PendingOnboardingDraft?> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+    final raw = prefs.getString(_prefKey);
     if (raw == null) return null;
     try {
       return PendingOnboardingDraft.fromMap(
-        DraftJsonMap.from(jsonDecode(raw) as Map),
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
       );
     } catch (_) {
       return null;
@@ -106,47 +102,7 @@ class PendingOnboardingDraft {
 
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key);
-  }
-
-  static Future<void> setPendingLoginPermissions(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (value) {
-      await prefs.setBool(_loginPermsKey, true);
-    } else {
-      await prefs.remove(_loginPermsKey);
-    }
-  }
-
-  static Future<bool> consumePendingLoginPermissions() async {
-    final prefs = await SharedPreferences.getInstance();
-    final flag = prefs.getBool(_loginPermsKey) ?? false;
-    if (flag) await prefs.remove(_loginPermsKey);
-    return flag;
-  }
-
-  static Future<bool> applyIfPresent(AppState state) async {
-    final draft = await load();
-    if (draft == null) return false;
-    final plan = StudyPlanType
-        .values[draft.planIndex.clamp(0, StudyPlanType.values.length - 1)];
-    await state.completeOnboarding(
-      displayName: draft.displayName,
-      heardFrom: draft.heardFrom,
-      currentClass: draft.currentClass,
-      board: draft.board,
-      exams: draft.exams,
-      studyFrequency: draft.studyFrequency,
-      singleGoDuration: draft.singleGoDuration,
-      distractions: draft.distractions,
-      phoneUsage: draft.phoneUsage,
-      dailyStudyHours: draft.dailyStudyHours,
-      plan: plan,
-      parentEmail: draft.parentEmail,
-      initialBlockedPackages: draft.blockedPackages,
-    );
-    await clear();
-    return true;
+    await prefs.remove(_prefKey);
   }
 }
 
@@ -166,16 +122,15 @@ class AuthFlowScreen extends StatefulWidget {
 
 class _AuthFlowScreenState extends State<AuthFlowScreen> {
   late AuthMode _mode;
-  bool _loading = false;
-  bool _obscurePassword = true;
-  bool _routing = false;
-  String? _error;
-  String? _info;
-
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
-  final _codeCtrl = TextEditingController();
+
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+  String? _info;
 
   @override
   void initState() {
@@ -184,54 +139,34 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final state = AppStateScope.of(context);
-    if (state.isAuthenticated && !_routing) {
-      _routing = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _finishAfterAuth());
-    }
-  }
-
-  @override
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _otpCtrl.dispose();
     _newPassCtrl.dispose();
-    _codeCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _finishAfterAuth() async {
-    if (!mounted) return;
+  Future<void> _finishAuthAndRoute({required bool cameFromLogin}) async {
     final state = AppStateScope.of(context);
-    await state.initializedFuture;
-    if (!mounted) return;
+    final draft = widget.pendingDraft ?? await PendingOnboardingDraft.load();
 
-    final fromExistingLogin =
-        _mode == AuthMode.login || _mode == AuthMode.resetOtp;
-    final hadLoginFlag =
-        await PendingOnboardingDraft.consumePendingLoginPermissions();
-
-    // New user completing Sign Up with their freshly collected onboarding draft
-    if (widget.pendingDraft != null && !fromExistingLogin) {
-      final d = widget.pendingDraft!;
-      final plan = StudyPlanType
-          .values[d.planIndex.clamp(0, StudyPlanType.values.length - 1)];
+    if (draft != null && !cameFromLogin) {
       await state.completeOnboarding(
-        displayName: d.displayName,
-        heardFrom: d.heardFrom,
-        currentClass: d.currentClass,
-        board: d.board,
-        exams: d.exams,
-        studyFrequency: d.studyFrequency,
-        singleGoDuration: d.singleGoDuration,
-        distractions: d.distractions,
-        phoneUsage: d.phoneUsage,
-        dailyStudyHours: d.dailyStudyHours,
-        plan: plan,
-        parentEmail: d.parentEmail,
-        initialBlockedPackages: d.blockedPackages,
+        displayName: draft.displayName,
+        heardFrom: draft.heardFrom,
+        currentClass: draft.currentClass,
+        board: draft.board,
+        exams: draft.exams,
+        studyFrequency: draft.studyFrequency,
+        singleGoDuration: draft.singleGoDuration,
+        distractions: draft.distractions,
+        phoneUsage: draft.phoneUsage,
+        dailyStudyHours: draft.dailyStudyHours,
+        plan: StudyPlanType
+            .values[draft.planIndex.clamp(0, StudyPlanType.values.length - 1)],
+        parentEmail: draft.parentEmail,
+        initialBlockedPackages: draft.blockedPackages,
       );
       await PendingOnboardingDraft.clear();
       if (!mounted) return;
@@ -242,178 +177,99 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
       return;
     }
 
-    // Existing account login (email/password, recovery, or Google returning user):
-    // skip onboarding and show ONLY the Permissions screen while details stay saved.
-    if (fromExistingLogin || state.hasCompletedOnboarding || hadLoginFlag) {
-      await PendingOnboardingDraft.clear();
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(
-          builder: (_) => const PermissionsSetupScreen(),
-        ),
-        (_) => false,
-      );
-      return;
-    }
-
-    final applied = await PendingOnboardingDraft.applyIfPresent(state);
+    await state.markExistingLoginReady();
     if (!mounted) return;
+    // Show the App Blocker confirmation screen even on Login
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
-        builder: (_) => applied
-            ? const MainShell()
-            : const OnboardingScreen(isAlreadyAuthenticated: true),
+        builder: (_) => const _LoginAppBlockerSetupScreen(),
       ),
       (_) => false,
     );
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (!SupabaseConfig.isConfigured || !AuthService.isInitialized) {
-      setState(() {
-        _error =
-            'Supabase is not configured. Rebuild with SUPABASE_URL and SUPABASE_KEY.';
-      });
-      return;
-    }
+  Future<void> _submit() async {
+    HapticFeedback.selectionClick();
     setState(() {
-      _loading = true;
       _error = null;
       _info = null;
+      _busy = true;
     });
+
     try {
-      await action();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = AuthService.friendlyError(e));
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+      final email = _emailCtrl.text.trim();
+      final pass = _passCtrl.text;
 
-  Future<void> _submit() async {
-    final email = _emailCtrl.text.trim();
-    if (!AuthService.isValidEmail(email)) {
-      setState(() => _error = 'Enter a valid email address.');
-      return;
-    }
-
-    switch (_mode) {
-      case AuthMode.login:
-        if (!AuthService.isValidPassword(_passCtrl.text)) {
-          setState(() => _error = 'Password must be at least 8 characters.');
-          return;
+      if (_mode == AuthMode.signUp) {
+        if (!AuthService.isValidEmail(email)) {
+          throw const FormatException('Enter a valid email address.');
         }
-        await _run(() async {
-          await AuthService.signInWithEmail(
-            email: email,
-            password: _passCtrl.text,
-          );
-          if (!mounted) return;
-          if (!_routing) {
-            _routing = true;
-            await _finishAfterAuth();
-          }
-        });
-        break;
-
-      case AuthMode.signUp:
-        if (!AuthService.isValidPassword(_passCtrl.text)) {
-          setState(() => _error = 'Password must be at least 8 characters.');
-          return;
+        if (!AuthService.isValidPassword(pass)) {
+          throw const FormatException('Password must be at least 8 characters.');
         }
-        await _run(() async {
-          final res = await AuthService.signUpWithEmail(
-            email: email,
-            password: _passCtrl.text,
-            displayName: widget.pendingDraft?.displayName,
-          );
-          if (res.session != null && !_routing) {
-            _routing = true;
-            await _finishAfterAuth();
-          } else if (mounted) {
-            setState(() {
-              _mode = AuthMode.verifySignupOtp;
-              _codeCtrl.clear();
-              _info = 'We sent a verification code to $email.';
-            });
-          }
-        });
-        break;
-
-      case AuthMode.verifySignupOtp:
-        final code = _codeCtrl.text.trim();
-        if (code.isEmpty) {
-          setState(
-              () => _error = 'Enter the verification code from your email.');
-          return;
+        final res = await AuthService.signUpWithEmail(
+          email: email,
+          password: pass,
+          displayName: widget.pendingDraft?.displayName,
+        );
+        if (res.session != null) {
+          await _finishAuthAndRoute(cameFromLogin: false);
+        } else {
+          setState(() {
+            _mode = AuthMode.verifyOtp;
+            _info =
+                'We sent a verification OTP to $email. Check your Inbox, Spam, or Promotions folder.';
+          });
         }
-        await _run(() async {
-          await AuthService.verifyEmailCode(
-            email: email,
-            code: code,
-            type: OtpType.signup,
-          );
-          if (!mounted) return;
-          if (!_routing) {
-            _routing = true;
-            await _finishAfterAuth();
-          }
+      } else if (_mode == AuthMode.login) {
+        if (!AuthService.isValidEmail(email)) {
+          throw const FormatException('Enter a valid email address.');
+        }
+        if (pass.isEmpty) {
+          throw const FormatException('Enter your password.');
+        }
+        await AuthService.signInWithEmail(email: email, password: pass);
+        await _finishAuthAndRoute(cameFromLogin: true);
+      } else if (_mode == AuthMode.verifyOtp) {
+        if (_otpCtrl.text.trim().length < 6) {
+          throw const FormatException('Enter the 6-digit OTP code.');
+        }
+        await AuthService.verifyEmailCode(
+          email: email,
+          code: _otpCtrl.text.trim(),
+          type: OtpType.signup,
+        );
+        await _finishAuthAndRoute(cameFromLogin: false);
+      } else if (_mode == AuthMode.forgotPassword) {
+        if (!AuthService.isValidEmail(email)) {
+          throw const FormatException('Enter your account email address.');
+        }
+        await AuthService.sendPasswordResetCode(email);
+        setState(() {
+          _mode = AuthMode.resetPassword;
+          _info =
+              'Reset OTP sent to $email. Check your Inbox, Spam, or Promotions folder.';
         });
-        break;
-
-      case AuthMode.forgotPassword:
-        await _run(() async {
-          await AuthService.sendPasswordResetCode(email);
-          if (mounted) {
-            setState(() {
-              _mode = AuthMode.resetOtp;
-              _codeCtrl.clear();
-              _newPassCtrl.clear();
-              _info = 'Recovery code sent to $email.';
-            });
-          }
-        });
-        break;
-
-      case AuthMode.resetOtp:
-        final code = _codeCtrl.text.trim();
-        if (code.isEmpty) {
-          setState(() => _error = 'Enter the recovery code from your email.');
-          return;
+      } else if (_mode == AuthMode.resetPassword) {
+        if (_otpCtrl.text.trim().length < 6) {
+          throw const FormatException('Enter the 6-digit reset OTP.');
         }
         if (!AuthService.isValidPassword(_newPassCtrl.text)) {
-          setState(
-              () => _error = 'New password must be at least 8 characters.');
-          return;
+          throw const FormatException(
+              'New password must be at least 8 characters.');
         }
-        await _run(() async {
-          await AuthService.verifyRecoveryAndSetPassword(
-            email: email,
-            code: code,
-            newPassword: _newPassCtrl.text,
-          );
-          if (!mounted) return;
-          if (!_routing) {
-            _routing = true;
-            await _finishAfterAuth();
-          }
-        });
-        break;
+        await AuthService.verifyRecoveryAndSetPassword(
+          email: email,
+          code: _otpCtrl.text.trim(),
+          newPassword: _newPassCtrl.text,
+        );
+        await _finishAuthAndRoute(cameFromLogin: true);
+      }
+    } catch (e) {
+      setState(() => _error = AuthService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _googleSignIn() async {
-    if (widget.pendingDraft != null) {
-      await PendingOnboardingDraft.save(widget.pendingDraft!);
-      await PendingOnboardingDraft.setPendingLoginPermissions(false);
-    } else {
-      await PendingOnboardingDraft.setPendingLoginPermissions(true);
-    }
-    await _run(() async {
-      await AuthService.signInWithGoogle();
-    });
   }
 
   @override
@@ -424,114 +280,96 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
 
     final title = switch (_mode) {
-      AuthMode.login => 'Welcome back',
-      AuthMode.signUp => 'Create your account',
-      AuthMode.verifySignupOtp => 'Verify your email',
-      AuthMode.forgotPassword => 'Reset password',
-      AuthMode.resetOtp => 'Enter recovery code',
-    };
-
-    final subtitle = switch (_mode) {
-      AuthMode.login => 'Sign in to sync your focus sessions and rankings.',
-      AuthMode.signUp => 'Secure your streaks and sword rank across devices.',
-      AuthMode.verifySignupOtp =>
-        'Type the code sent to your email address (no link needed).',
-      AuthMode.forgotPassword =>
-        'We will email a one-time recovery code to reset your password.',
-      AuthMode.resetOtp =>
-        'Enter the code from your email and choose a new password (8+ chars).',
+      AuthMode.signUp => 'Create Your Account',
+      AuthMode.login => 'Welcome Back',
+      AuthMode.verifyOtp => 'Verify Your Email',
+      AuthMode.forgotPassword => 'Reset Password',
+      AuthMode.resetPassword => 'Enter Reset OTP',
     };
 
     final cta = switch (_mode) {
-      AuthMode.login => 'Log In',
       AuthMode.signUp => 'Create Account',
-      AuthMode.verifySignupOtp => 'Verify & Continue',
-      AuthMode.forgotPassword => 'Send Recovery Code',
-      AuthMode.resetOtp => 'Update Password',
+      AuthMode.login => 'Log In',
+      AuthMode.verifyOtp => 'Verify & Continue',
+      AuthMode.forgotPassword => 'Send Reset OTP',
+      AuthMode.resetPassword => 'Update Password',
     };
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const RiodartLogo(size: 36),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Riodart',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.4,
-                      color: isDark
-                          ? AppColors.darkTextPrimary
-                          : AppColors.lightTextPrimary,
-                    ),
-                  ),
-                ],
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: RiodartLogo(size: 46),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 18),
               Text(
                 title,
                 style: const TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: -0.6,
+                  letterSpacing: -0.7,
                 ),
               ),
               const SizedBox(height: 6),
-              Text(subtitle, style: TextStyle(color: muted, fontSize: 14)),
-              if (!SupabaseConfig.isConfigured) ...[
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.amber.withAlpha(28),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'Warning: Build is missing SUPABASE_URL / SUPABASE_KEY dart-defines.',
-                    style:
-                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
+              Text(
+                _mode == AuthMode.login
+                    ? 'Log in to sync your daily rankings, sword ranks, and blocked apps.'
+                    : 'Your focus journey and daily rankings stay synced across devices.',
+                style: TextStyle(fontSize: 13.5, color: muted, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.amber.withAlpha(isDark ? 30 : 20),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-              ],
-              const SizedBox(height: 24),
-              TextField(
-                controller: _emailCtrl,
-                enabled: !_loading &&
-                    _mode != AuthMode.verifySignupOtp &&
-                    _mode != AuthMode.resetOtp,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Email address',
-                  hintText: 'you@gmail.com',
-                  prefixIcon: Icon(Icons.email_outlined),
+                child: const Row(
+                  children: [
+                    Icon(Icons.mark_email_unread_rounded,
+                        size: 18, color: AppColors.amber),
+                    SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Note: Verification & reset OTP emails may arrive in your Spam or Promotions folder.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              if (_mode == AuthMode.login || _mode == AuthMode.signUp) ...[
-                const SizedBox(height: 14),
+              const SizedBox(height: 18),
+              if (_mode != AuthMode.verifyOtp && _mode != AuthMode.resetPassword)
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Email address',
+                    prefixIcon: Icon(Icons.email_outlined),
+                  ),
+                ),
+              if (_mode == AuthMode.signUp || _mode == AuthMode.login) ...[
+                const SizedBox(height: 12),
                 TextField(
                   controller: _passCtrl,
-                  obscureText: _obscurePassword,
+                  obscureText: _obscure,
                   decoration: InputDecoration(
-                    labelText: 'Password (8+ characters)',
+                    labelText: 'Password',
                     prefixIcon: const Icon(Icons.lock_outline_rounded),
                     suffixIcon: IconButton(
-                      onPressed: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
+                      onPressed: () => setState(() => _obscure = !_obscure),
                       icon: Icon(
-                        _obscurePassword
+                        _obscure
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
                       ),
@@ -539,70 +377,56 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                   ),
                 ),
               ],
-              if (_mode == AuthMode.verifySignupOtp ||
-                  _mode == AuthMode.resetOtp) ...[
-                const SizedBox(height: 14),
+              if (_mode == AuthMode.verifyOtp ||
+                  _mode == AuthMode.resetPassword) ...[
                 TextField(
-                  controller: _codeCtrl,
+                  controller: _otpCtrl,
                   keyboardType: TextInputType.number,
+                  maxLength: 6,
                   decoration: const InputDecoration(
-                    labelText: 'Verification code',
-                    hintText: 'Type the code from your email',
+                    labelText: '6-digit OTP code',
                     prefixIcon: Icon(Icons.pin_outlined),
+                    counterText: '',
                   ),
                 ),
               ],
-              if (_mode == AuthMode.resetOtp) ...[
-                const SizedBox(height: 14),
+              if (_mode == AuthMode.resetPassword) ...[
+                const SizedBox(height: 12),
                 TextField(
                   controller: _newPassCtrl,
-                  obscureText: _obscurePassword,
+                  obscureText: _obscure,
                   decoration: const InputDecoration(
-                    labelText: 'New password (8+ characters)',
+                    labelText: 'New password (min 8 chars)',
                     prefixIcon: Icon(Icons.lock_reset_rounded),
                   ),
                 ),
               ],
-              if (_mode == AuthMode.login)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _loading
-                        ? null
-                        : () => setState(() {
-                              _mode = AuthMode.forgotPassword;
-                              _error = null;
-                              _info = null;
-                            }),
-                    child: const Text('Forgot password?'),
-                  ),
-                ),
               if (_info != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
                   _info!,
                   style: TextStyle(
+                    fontSize: 12.5,
                     color: accent,
-                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
               if (_error != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
                   _error!,
                   style: const TextStyle(
-                    color: AppColors.coral,
                     fontSize: 13,
+                    color: AppColors.coral,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               FilledButton(
-                onPressed: _loading ? null : _submit,
-                child: _loading
+                onPressed: _busy ? null : _submit,
+                child: _busy
                     ? const SizedBox(
                         width: 20,
                         height: 20,
@@ -610,64 +434,284 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                       )
                     : Text(cta),
               ),
-              if (_mode == AuthMode.verifySignupOtp) ...[
-                const SizedBox(height: 8),
+              if (_mode == AuthMode.login) ...[
+                const SizedBox(height: 10),
                 TextButton(
-                  onPressed: _loading
+                  onPressed: () => setState(() {
+                    _error = null;
+                    _info = null;
+                    _mode = AuthMode.forgotPassword;
+                  }),
+                  child: const Text('Forgot password?'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _error = null;
+                    _info = null;
+                    _mode = AuthMode.signUp;
+                  }),
+                  child: const Text("Don't have an account? Sign up"),
+                ),
+              ] else if (_mode == AuthMode.signUp) ...[
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _error = null;
+                    _info = null;
+                    _mode = AuthMode.login;
+                  }),
+                  child: const Text('Already have an account? Log in'),
+                ),
+              ] else if (_mode == AuthMode.verifyOtp) ...[
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: _busy
                       ? null
-                      : () => _run(() async {
-                            await AuthService.resendSignupCode(
-                                _emailCtrl.text.trim());
-                            if (mounted) {
-                              setState(() => _info = 'A fresh code was sent.');
-                            }
-                          }),
-                  child: const Text('Resend code'),
+                      : () async {
+                          try {
+                            await AuthService.resendSignupCode(_emailCtrl.text);
+                            setState(() {
+                              _info =
+                                  'OTP resent! Check Inbox, Spam, or Promotions.';
+                            });
+                          } catch (e) {
+                            setState(
+                                () => _error = AuthService.friendlyError(e));
+                          }
+                        },
+                  child: const Text('Resend OTP'),
                 ),
               ],
-              if (_mode == AuthMode.login || _mode == AuthMode.signUp) ...[
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    const Expanded(child: Divider()),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('OR',
-                          style: TextStyle(color: muted, fontSize: 12)),
-                    ),
-                    const Expanded(child: Divider()),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _googleSignIn,
-                  icon: const Icon(Icons.g_mobiledata_rounded, size: 28),
-                  label: const Text('Continue with Google'),
-                ),
-              ],
-              const SizedBox(height: 18),
-              Center(
-                child: TextButton(
-                  onPressed: _loading
-                      ? null
-                      : () => setState(() {
-                            _error = null;
-                            _info = null;
-                            _mode = _mode == AuthMode.login
-                                ? AuthMode.signUp
-                                : AuthMode.login;
-                          }),
-                  child: Text(
-                    _mode == AuthMode.login
-                        ? 'New to Riodart? Create an account'
-                        : 'Back to Log In',
-                    style:
-                        TextStyle(color: accent, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown right after Login so returning users also confirm/adjust their
+/// auto-blocked distracting apps (Instagram, YouTube, OTTs, etc.).
+class _LoginAppBlockerSetupScreen extends StatefulWidget {
+  const _LoginAppBlockerSetupScreen();
+
+  @override
+  State<_LoginAppBlockerSetupScreen> createState() =>
+      _LoginAppBlockerSetupScreenState();
+}
+
+class _LoginAppBlockerSetupScreenState
+    extends State<_LoginAppBlockerSetupScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _selected = {};
+  bool _initialized = false;
+  bool _saving = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      _initApps();
+    }
+  }
+
+  Future<void> _initApps() async {
+    final state = AppStateScope.of(context);
+    if (state.installedApps.isEmpty) {
+      await state.loadInstalledApps();
+    }
+    if (!mounted) return;
+    setState(() {
+      _selected.addAll(state.selectedBlockedPackages);
+      _selected.addAll(state.detectInstalledDistractingPackages());
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _continue() async {
+    setState(() => _saving = true);
+    final state = AppStateScope.of(context);
+    await state.setBlockedPackagesBulk(_selected.toList());
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const MainShell()),
+      (_) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final muted =
+        isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = state.installedApps.where((app) {
+      if (query.isEmpty) return true;
+      return app.label.toLowerCase().contains(query) ||
+          app.packageName.toLowerCase().contains(query);
+    }).toList();
+
+    filtered.sort((a, b) {
+      final aSel = _selected.contains(a.packageName) ? 0 : 1;
+      final bSel = _selected.contains(b.packageName) ? 0 : 1;
+      if (aSel != bSel) return aSel.compareTo(bSel);
+      return a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    });
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Confirm Blocked Apps',
+                          style: TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.6,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.coral.withAlpha(isDark ? 36 : 24),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '${_selected.length} blocked',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.coral,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.coral.withAlpha(isDark ? 32 : 18),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.coral.withAlpha(80)),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.shield_rounded,
+                            color: AppColors.coral, size: 19),
+                        SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            'Distracting apps (Instagram, YouTube, Netflix, Hotstar, OTTs & social media) are automatically toggled ON. Review or adjust before entering Riodart.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _searchCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Search installed apps...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: state.isLoadingApps
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final app = filtered[i];
+                        final checked = _selected.contains(app.packageName);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            color: checked
+                                ? AppColors.coral.withAlpha(isDark ? 36 : 20)
+                                : surface,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: SwitchListTile(
+                            value: checked,
+                            onChanged: (v) {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                if (v) {
+                                  _selected.add(app.packageName);
+                                } else {
+                                  _selected.remove(app.packageName);
+                                }
+                              });
+                            },
+                            activeColor: AppColors.coral,
+                            title: Text(
+                              app.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                            subtitle: Text(
+                              app.packageName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: muted),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _saving ? null : _continue,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        )
+                      : const Text('Save & Open Riodart'),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
