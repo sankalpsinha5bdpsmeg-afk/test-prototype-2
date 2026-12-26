@@ -183,6 +183,8 @@ class SavedLecture {
   final String title;
   final String subject;
   final String thumbnailUrl;
+  final String description;
+  final int lastPositionSeconds;
 
   const SavedLecture({
     required this.id,
@@ -190,7 +192,26 @@ class SavedLecture {
     required this.title,
     required this.subject,
     this.thumbnailUrl = '',
+    this.description = '',
+    this.lastPositionSeconds = 0,
   });
+
+  SavedLecture copyWith({
+    String? title,
+    String? subject,
+    String? thumbnailUrl,
+    String? description,
+    int? lastPositionSeconds,
+  }) =>
+      SavedLecture(
+        id: id,
+        link: link,
+        title: title ?? this.title,
+        subject: subject ?? this.subject,
+        thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+        description: description ?? this.description,
+        lastPositionSeconds: lastPositionSeconds ?? this.lastPositionSeconds,
+      );
 }
 
 class _TransitionCopy {
@@ -210,6 +231,32 @@ class AppState extends ChangeNotifier {
   static const int developerMilestoneDays = 14;
   static const int achieverMilestoneDays = 35;
   static const int commonGroundMilestoneDays = 60;
+
+  /// Common distracting apps (Social, YouTube, OTTs, Games) auto-selected in onboarding/login.
+  static const Set<String> defaultDistractingPackages = {
+    'com.instagram.android',
+    'com.google.android.youtube',
+    'com.netflix.mediaclient',
+    'in.startv.hotstar',
+    'com.amazon.avod.thirdpartyclient',
+    'com.jio.media.ondemand',
+    'com.graymatrix.did',
+    'com.sonyliv',
+    'com.snapchat.android',
+    'com.facebook.katana',
+    'com.facebook.orca',
+    'com.twitter.android',
+    'com.reddit.frontpage',
+    'com.zhiliaoapp.musically',
+    'com.discord',
+    'com.pinterest',
+    'tv.twitch.android.app',
+    'com.pubg.imobile',
+    'com.dts.freefireth',
+    'com.dts.freefiremax',
+    'com.supercell.clashofclans',
+    'com.supercell.brawlstars',
+  };
 
   final Completer<void> _initCompleter = Completer<void>();
   final BlockerPlatform _blocker = BlockerPlatform();
@@ -331,6 +378,12 @@ class AppState extends ChangeNotifier {
   final StringIntMap _weeklyDistractingMsHistory = {};
   final FocusLedgerList _sessionLedger = [];
 
+  // Daily "Top X%" percentiles keyed by YYYY-MM-DD (IST)
+  final Map<String, double> _weeklyPercentiles = {};
+
+  double? get selectedDayTopPercentile =>
+      _weeklyPercentiles[selectedDayStats.dateKey];
+
   // Sword celebration tracking
   int _lastCelebratedSwordLevel = 0;
   SwordRank? pendingSwordCelebration;
@@ -375,7 +428,7 @@ class AppState extends ChangeNotifier {
   bool isLeaderboardLoading = false;
   String? leaderboardError;
 
-  // Native permissions & app blocker (0 selected by default; locked during active sessions)
+  // Native permissions & app blocker (locked during active sessions)
   bool hasUsagePermission = false;
   bool hasOverlayPermission = false;
   bool hasAccessibilityPermission = false;
@@ -388,6 +441,48 @@ class AppState extends ChangeNotifier {
   InstalledAppList installedApps = [];
 
   bool get canEditBlockedApps => !isTimerRunning;
+
+  Set<String> detectInstalledDistractingPackages() {
+    final detected = <String>{};
+    for (final app in installedApps) {
+      final pkg = app.packageName.toLowerCase();
+      final lbl = app.label.toLowerCase();
+      if (defaultDistractingPackages.contains(pkg) ||
+          lbl.contains('instagram') ||
+          lbl.contains('youtube') ||
+          lbl.contains('netflix') ||
+          lbl.contains('hotstar') ||
+          lbl.contains('prime video') ||
+          lbl.contains('jiocinema') ||
+          lbl.contains('snapchat') ||
+          lbl.contains('reddit') ||
+          lbl.contains('facebook') ||
+          lbl.contains('tiktok')) {
+        detected.add(app.packageName);
+      }
+    }
+    return detected;
+  }
+
+  Future<void> setBlockedPackagesBulk(List<String> packages) async {
+    if (!canEditBlockedApps) return;
+    selectedBlockedPackages = packages.toSet().toList();
+    await _saveUserToDisk();
+    await _pushBlockerConfig(enabled: false);
+    await refreshPermissionsAndScreenTime();
+    _safeNotify();
+  }
+
+  Future<void> refreshWeeklyPercentiles() async {
+    if (!AuthService.isInitialized || !isAuthenticated) return;
+    final map = await AuthService.fetchWeeklyPercentiles(daysBack: 7);
+    if (map.isNotEmpty) {
+      _weeklyPercentiles
+        ..clear()
+        ..addAll(map);
+      _safeNotify();
+    }
+  }
 
   // Continuous multi-block Pomodoro state
   TimerOverlayMode overlayMode = TimerOverlayMode.pill;
@@ -966,6 +1061,7 @@ class AppState extends ChangeNotifier {
     _dailyTotalScreenMs.clear();
     _dailyDistractingMs.clear();
     _weeklyDistractingMsHistory.clear();
+    _weeklyPercentiles.clear();
     _sessionLedger.clear();
     leaderboard = [];
     leaderboardError = null;
@@ -1351,6 +1447,7 @@ class AppState extends ChangeNotifier {
     _safeNotify();
     try {
       leaderboard = await AuthService.fetchLeaderboard(maxRows: 50);
+      unawaited(refreshWeeklyPercentiles());
     } catch (e) {
       leaderboardError = AuthService.friendlyError(e);
     } finally {
@@ -2291,6 +2388,9 @@ class AppState extends ChangeNotifier {
               title: m['title'] as String? ?? 'Study Video',
               subject: m['subject'] as String? ?? '',
               thumbnailUrl: m['thumbnailUrl'] as String? ?? '',
+              description: m['description'] as String? ?? '',
+              lastPositionSeconds:
+                  (m['lastPositionSeconds'] as num?)?.toInt() ?? 0,
             );
           }));
       }
@@ -2412,6 +2512,8 @@ class AppState extends ChangeNotifier {
                   'title': l.title,
                   'subject': l.subject,
                   'thumbnailUrl': l.thumbnailUrl,
+                  'description': l.description,
+                  'lastPositionSeconds': l.lastPositionSeconds,
                 })
             .toList()),
       );
@@ -2497,7 +2599,8 @@ class AppState extends ChangeNotifier {
           _studyDayKeys.add(today);
           _lastActiveStudyDateKey = today;
           _evaluateStreakBreak(canShowDialog: false);
-          unawaited(_evaluateJourneyProgression(allowModal: true, syncRemote: true));
+          unawaited(
+              _evaluateJourneyProgression(allowModal: true, syncRemote: true));
         }
         _checkSwordMilestone();
       }
@@ -2692,6 +2795,7 @@ class AppState extends ChangeNotifier {
     _dailySessions.clear();
     _dailyCleanFocus.clear();
     _weeklyDistractingMsHistory.clear();
+    _weeklyPercentiles.clear();
     tasks.clear();
     lectures.clear();
     _configureDefaultPomodoro();
@@ -2807,6 +2911,7 @@ class AppState extends ChangeNotifier {
     String title = '',
     String subject = '',
     String thumbnailUrl = '',
+    String description = '',
   }) {
     final cleanLink = link.trim();
     if (cleanLink.isEmpty) return;
@@ -2816,7 +2921,27 @@ class AppState extends ChangeNotifier {
       title: title.trim().isNotEmpty ? title.trim() : cleanLink,
       subject: subject.trim(),
       thumbnailUrl: thumbnailUrl.trim(),
+      description: description.trim(),
+      lastPositionSeconds: 0,
     ));
+    _saveUserToDisk();
+    _safeNotify();
+  }
+
+  void updateLectureProgress(
+    String id,
+    int positionSeconds, {
+    String? description,
+  }) {
+    final idx = lectures.indexWhere((l) => l.id == id);
+    if (idx == -1) return;
+    final safePos = positionSeconds < 0 ? 0 : positionSeconds;
+    lectures[idx] = lectures[idx].copyWith(
+      lastPositionSeconds: safePos,
+      description: description != null && description.trim().isNotEmpty
+          ? description.trim()
+          : lectures[idx].description,
+    );
     _saveUserToDisk();
     _safeNotify();
   }
