@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -127,8 +128,11 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
   final _otpCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
 
+  StreamSubscription<AuthState>? _authSub;
   bool _busy = false;
+  bool _googleBusy = false;
   bool _obscure = true;
+  bool _navigated = false;
   String? _error;
   String? _info;
 
@@ -136,10 +140,20 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+
+    // Automatically complete login/signup when returning from Google OAuth
+    _authSub = AuthService.authStateChanges.listen((data) {
+      if (data.session != null && mounted && !_navigated) {
+        final cameFromLogin =
+            _mode == AuthMode.login || widget.pendingDraft == null;
+        _finishAuthAndRoute(cameFromLogin: cameFromLogin);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _authSub?.cancel();
     _emailCtrl.dispose();
     _passCtrl.dispose();
     _otpCtrl.dispose();
@@ -148,6 +162,9 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
   }
 
   Future<void> _finishAuthAndRoute({required bool cameFromLogin}) async {
+    if (_navigated || !mounted) return;
+    _navigated = true;
+
     final state = AppStateScope.of(context);
     final draft = widget.pendingDraft ?? await PendingOnboardingDraft.load();
 
@@ -188,8 +205,35 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
     );
   }
 
+  Future<void> _signInWithGoogle() async {
+    HapticFeedback.selectionClick();
+    if (!AuthService.isInitialized) {
+      setState(() => _error = 'Auth service not initialized. Check network.');
+      return;
+    }
+    setState(() {
+      _googleBusy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final launched = await AuthService.signInWithGoogle();
+      if (!launched && mounted) {
+        setState(() => _error = 'Could not open Google sign-in.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = AuthService.friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
+    }
+  }
+
   Future<void> _submit() async {
     HapticFeedback.selectionClick();
+    if (!AuthService.isInitialized) {
+      setState(() => _error = 'Auth service not initialized. Check network.');
+      return;
+    }
     setState(() {
       _error = null;
       _info = null;
@@ -212,13 +256,27 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
           password: pass,
           displayName: widget.pendingDraft?.displayName,
         );
+
+        // Supabase returns empty identities (and sends NO OTP) if email already exists
+        final identities = res.user?.identities;
+        if (res.session == null &&
+            identities != null &&
+            identities.isEmpty) {
+          setState(() {
+            _mode = AuthMode.login;
+            _error =
+                'An account with this email already exists. Log in or tap "Forgot password?".';
+          });
+          return;
+        }
+
         if (res.session != null) {
           await _finishAuthAndRoute(cameFromLogin: false);
         } else {
           setState(() {
             _mode = AuthMode.verifyOtp;
             _info =
-                'We sent a verification OTP to $email. Check your Inbox, Spam, or Promotions folder.';
+                'Verification OTP sent to $email. Check your Inbox, Spam, or Promotions folder.';
           });
         }
       } else if (_mode == AuthMode.login) {
@@ -278,6 +336,7 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
     final accent = isDark ? AppColors.darkMint : AppColors.lightTeal;
     final muted =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+    final showGoogle = _mode == AuthMode.login || _mode == AuthMode.signUp;
 
     final title = switch (_mode) {
       AuthMode.signUp => 'Create Your Account',
@@ -323,6 +382,50 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                     : 'Your focus journey and daily rankings stay synced across devices.',
                 style: TextStyle(fontSize: 13.5, color: muted, height: 1.4),
               ),
+              if (showGoogle) ...[
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  onPressed: (_busy || _googleBusy) ? null : _signInWithGoogle,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: _googleBusy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.g_mobiledata_rounded, size: 28),
+                  label: const Text(
+                    'Continue with Google',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: Divider(color: muted.withAlpha(70))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        'OR',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                    Expanded(child: Divider(color: muted.withAlpha(70))),
+                  ],
+                ),
+              ],
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -425,7 +528,7 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
               ],
               const SizedBox(height: 20),
               FilledButton(
-                onPressed: _busy ? null : _submit,
+                onPressed: (_busy || _googleBusy) ? null : _submit,
                 child: _busy
                     ? const SizedBox(
                         width: 20,
@@ -468,6 +571,11 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                   onPressed: _busy
                       ? null
                       : () async {
+                          setState(() {
+                            _error = null;
+                            _info = null;
+                            _busy = true;
+                          });
                           try {
                             await AuthService.resendSignupCode(_emailCtrl.text);
                             setState(() {
@@ -477,6 +585,8 @@ class _AuthFlowScreenState extends State<AuthFlowScreen> {
                           } catch (e) {
                             setState(
                                 () => _error = AuthService.friendlyError(e));
+                          } finally {
+                            if (mounted) setState(() => _busy = false);
                           }
                         },
                   child: const Text('Resend OTP'),
